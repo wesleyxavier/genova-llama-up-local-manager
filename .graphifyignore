@@ -10,3 +10,5 @@ coverage/
 *.exe
 *.zip
 *.log
+worktrees/
+graphify-out/

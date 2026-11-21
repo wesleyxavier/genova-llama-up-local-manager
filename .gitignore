@@ -31,3 +31,4 @@ Thumbs.db
 
 # Git worktrees locais
 worktrees/
+graphify-out/cache/
