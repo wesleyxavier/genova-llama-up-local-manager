@@ -1,0 +1,30 @@
+# Node / Angular 22
+node_modules/
+dist/
+.angular/
+tmp/
+out-tsc/
+coverage/
+*.log
+npm-debug.log*
+
+# Rust / Tauri
+src-tauri/target/
+src-tauri/gen/
+**/*.rs.bk
+*.rlib
+
+# E2E / Test artifacts
+e2e/logs/
+e2e/screenshots/
+*.tmp
+*.bak
+
+# Env / OS / Editors
+.env
+.env.*
+.DS_Store
+Thumbs.db
+.vscode/*
+!.vscode/extensions.json
+.idea/

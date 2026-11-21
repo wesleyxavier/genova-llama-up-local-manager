@@ -1,0 +1,49 @@
+[package]
+name = "llama-server-manager"
+version = "1.0.0"
+description = "Gerenciador local para instâncias do llama-server no Windows"
+authors = ["Llama Server Manager"]
+edition = "2021"
+default-run = "llama-server-manager"
+
+[lib]
+name = "llama_server_manager_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[[bin]]
+name = "llama-server-manager"
+path = "src/main.rs"
+
+[[bin]]
+name = "fake_llama_server"
+path = "tests/bin/fake_llama_server.rs"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = ["tray-icon"] }
+tauri-plugin-dialog = "2"
+tauri-plugin-notification = "2"
+tauri-plugin-autostart = "2"
+tokio = { version = "1", features = ["full"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+reqwest = { version = "0.12", default-features = false, features = ["json"] }
+nvml-wrapper = "0.10"
+sysinfo = "0.33"
+zip = { version = "2", default-features = false, features = ["deflate"] }
+windows-sys = { version = "0.59", features = [
+  "Win32_Foundation",
+  "Win32_Security",
+  "Win32_System_JobObjects",
+  "Win32_System_Threading",
+] }
+chrono = { version = "0.4", features = ["serde"] }
+uuid = { version = "1", features = ["v4"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["fmt", "env-filter"] }
+thiserror = "2"
+
+[dev-dependencies]
+tempfile = "3"

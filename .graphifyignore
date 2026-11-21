@@ -1,0 +1,12 @@
+node_modules/
+dist/
+.angular/
+src-tauri/target/
+coverage/
+.git/
+*.png
+*.jpg
+*.gguf
+*.exe
+*.zip
+*.log

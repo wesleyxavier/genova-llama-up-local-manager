@@ -1,0 +1,189 @@
+<!--
+SYNC IMPACT REPORT
+- Version change: 2.0.0 → 2.1.0 (MINOR: troca da stack frontend para Angular 22 + TypeScript e
+  inclusão de telemetria/controle local `/metrics` e `/slots` no Princípio V)
+- Princípios/seções modificados:
+  - V. Local-First e Privacidade (explicitadas requisições locais `/health`, `/metrics` e `/slots`
+    às instâncias gerenciadas pelo app)
+  - Restrições Técnicas e Stack (substituído React + Vite por Angular 22 + TypeScript strict)
+  - Fluxo de Desenvolvimento e Quality Gates (incluídos Vitest e E2E WebdriverIO)
+- TODOs adiados: nenhum
+-->
+
+# Llama Server Manager Constitution
+
+Aplicativo desktop Windows, construído com Tauri, que gerencia a ativação de instâncias do
+`llama-server` (llama.cpp) a partir de um perfil padrão e de perfis customizáveis, com ativação
+100% interna, proteção de VRAM e tela "shell" dedicada por servidor.
+
+## Core Principles
+
+### I. Perfis de Ativação: Padrão + Customizável
+
+- O app MUST fornecer um **perfil padrão** composto por: caminho do `llama-server.exe`, caminho
+  do modelo `.gguf` e um conjunto padrão de argumentos de linha de comando (ex.: `-m`, `-c`,
+  `--host`, `--port`).
+- O usuário MUST apontar os caminhos do `llama-server.exe` e do `.gguf` já existentes em disco;
+  o app MUST NOT empacotar (bundle) nem baixar binários ou modelos.
+- O usuário MUST poder criar, duplicar, editar, renomear e excluir **perfis customizados**; o
+  perfil padrão MUST NOT ser excluível, sendo restaurável aos valores de fábrica a qualquer momento.
+- Toda ativação MUST ser executada internamente pelo app a partir dos argumentos do perfil; o app
+  MUST NOT executar scripts externos (`.ps1`, `.bat` ou equivalentes).
+- Cada perfil MUST selecionar um entre dois modos de processamento:
+  1. **GPU** (padrão): modelo carregado integralmente na GPU; ou
+  2. **Somente CPU** (configuração especial): execução sem uso de GPU.
+  O app MUST NOT permitir divisão parcial do modelo entre GPU e CPU.
+- Antes de ativar, o app MUST validar o perfil (arquivos existem, porta válida, argumentos
+  obrigatórios presentes) e MUST exibir a linha de comando final que será executada.
+
+**Rationale**: o valor central do produto é ativar o `llama-server` com um clique usando uma
+configuração previsível e sem latência oculta de offloading parcial em CPU, mantendo a execução
+sob controle total do aplicativo.
+
+### II. Gerenciamento de Processos, VRAM e Multi-instância
+
+- O app MUST permitir **múltiplas instâncias simultâneas** do `llama-server`, limitadas a **no
+  máximo 1 instância ativa por perfil**.
+- O app MUST impedir a ativação de dois perfis simultâneos com configuração idêntica diferindo
+  apenas na porta.
+- Cada instância MUST usar uma **porta exclusiva**; o app MUST bloquear a ativação quando a porta
+  já estiver em uso (por outra instância gerenciada ou por processo externo).
+- Antes de cada ativação de perfil **GPU** (inclusive reinícios automáticos), o app MUST verificar
+  se `VRAM livre real − tamanho do modelo ≥ reserva para contexto` (mínimo obrigatório de 2 GB, já
+  descontando monitores, sistema e instâncias ativas). Se não couber ou se a VRAM não puder ser
+  lida, a ativação GPU MUST ser bloqueada com explicação (perfis **Somente CPU** permanecem
+  disponíveis).
+- Cada instância MUST ter controle individual (iniciar, parar, reiniciar) e status visível:
+  `parado`, `iniciando`, `ativo`, `reiniciando (tentativa N de 5)`, `erro`, `encerrando`.
+- O status `ativo` MUST ser confirmado por verificação de saúde (endpoint `/health` do
+  `llama-server`), não apenas pela existência do processo.
+- Parar uma instância MUST encerrar toda a árvore de processos do `llama-server`. Ao sair do app,
+  nenhum processo órfão MUST permanecer em execução.
+- Encerramentos inesperados MUST ser detectados e registrados com o código de saída. O app MUST
+  tentar reiniciar automaticamente até **5 vezes consecutivas**; paradas solicitadas pelo usuário
+  MUST NOT disparar reinício; uma ativação bem-sucedida MUST zerar o contador; ao esgotar as 5
+  tentativas, o status MUST passar para `erro` e o usuário MUST ser avisado.
+
+**Rationale**: rodar múltiplos modelos em paralelo exige controle rígido de porta, de memória de
+vídeo (deixando folga para contexto) e de recuperação automática sem gerar processos órfãos ou
+loops infinitos de falha.
+
+### III. Test-First no Backend Rust (NON-NEGOTIABLE)
+
+- Toda lógica do backend Rust (montagem de argumentos, validação e equivalência de perfis, alocação
+  de portas, guarda de VRAM, ciclo de vida e recuperação de processos, parsing/classificação de
+  saída, persistência) MUST seguir TDD: teste escrito → teste falhando → implementação →
+  refatoração.
+- O ciclo de vida e a recuperação automática de processos MUST ser testados com integração usando um
+  executável falso (fake `llama-server`) que simula inicialização, saída de logs, erros, quedas e
+  encerramento.
+- A guarda de VRAM MUST ser testada com leitor de VRAM simulado cobrindo folga suficiente, margem
+  insuficiente (< 2 GB livres), falha de leitura e bypass em modo `Somente CPU`.
+- Classificadores de erro (ver Princípio IV) MUST ter testes com amostras reais de saída.
+- Nenhum PR que altere o backend MUST ser aceito sem testes cobrindo a mudança.
+
+**Rationale**: gerenciar processos externos, portas e limites de VRAM é propenso a condições de
+corrida e regressões silenciosas; testes automatizados são a única defesa confiável.
+
+### IV. Observabilidade: Tela "Shell", Erros e Tempo Ativo
+
+- Cada instância MUST possuir uma **tela "shell"** própria, estilo terminal somente leitura,
+  exibindo em tempo real `stdout` e `stderr` daquele servidor, com rolagem, busca, filtro por
+  nível e cópia/exportação.
+- Erros MUST ser destacados visualmente e classificados. A classificação MUST incluir, no mínimo:
+  - **Limite de contexto ultrapassado** (prioridade máxima): MUST gerar alerta visível com a
+    instância afetada, horário e orientação acionável (ex.: aumentar `-c`/`--ctx-size`);
+  - falha ao carregar modelo; porta em uso; memória/VRAM insuficiente; processo encerrado.
+- Cada instância ativa MUST exibir **data/hora de ativação** e **tempo ativo** em formato de
+  relógio (`HH:MM:SS`), atualizado a cada segundo.
+- A saída das instâncias MUST ser persistida localmente com rotação/limite de tamanho configurável.
+- O próprio app MUST registrar eventos de ciclo de vida (ativação, parada, tentativas de reinício,
+  falha) em log estruturado.
+
+**Rationale**: sem uma tela "shell" por servidor, o usuário não sabe o que está acontecendo na
+instância nem identifica rapidamente estouros de contexto ou quedas.
+
+### V. Local-First e Privacidade
+
+- O app MUST funcionar 100% offline e MUST NOT enviar telemetria, analytics ou relatórios de
+  erro para qualquer serviço externo.
+- O app MUST NOT realizar requisições de rede além das chamadas locais (`/health`, `/metrics` e
+  `/slots`) às instâncias que ele próprio gerencia.
+- O host padrão das instâncias MUST ser `127.0.0.1`; expor em outra interface (ex.: `0.0.0.0`)
+  MUST exigir ação explícita do usuário com aviso de segurança.
+- Configurações, perfis e logs MUST ser armazenados apenas localmente (ex.: `%APPDATA%`).
+
+**Rationale**: modelos locais são escolhidos justamente por privacidade e independência de rede.
+
+### VI. Integração Nativa com Windows
+
+- O app MUST oferecer ícone na **bandeja do sistema (system tray)** com: status das instâncias,
+  iniciar/parar perfis, abrir janela principal e sair.
+- Fechar a janela principal MUST minimizar para a bandeja quando houver instâncias ativas
+  (comportamento configurável); "Sair" MUST encerrar todas as instâncias (Princípio II).
+- Com a janela oculta, o app MUST emitir notificação do sistema para estouro de limite de contexto
+  e para esgotamento das 5 tentativas de reinício.
+- Ao abrir após encerramento abrupto, o app MUST detectar instâncias remanescentes iniciadas por
+  ele e oferecer encerrá-las ou reassumir seu controle.
+- **Iniciar com o Windows** MUST estar desativado por padrão (opt-in nas configurações).
+- O app MUST suportar Windows 10 e 11 x64.
+
+**Rationale**: um gerenciador de servidor é um utilitário de segundo plano; precisa ficar
+acessível na bandeja, alertar sobre falhas críticas e evitar comportamento invasivo ou zumbis.
+
+### VII. Execução Segura e Simplicidade
+
+- Processos MUST ser iniciados diretamente no binário `llama-server.exe` com argumentos passados
+  como lista (sem shell intermediário nem concatenação em string) para impedir injeção de comandos.
+- Scripts externos são proibidos: o app MUST NOT executar arquivos `.ps1`, `.bat` ou interpretadores
+  de script.
+- As capabilities/permissões do Tauri MUST ser mínimas: o frontend MUST NOT ter acesso direto a
+  shell ou sistema de arquivos; toda operação privilegiada passa por comandos Rust validados.
+- Funcionalidades novas MUST ser justificadas por necessidade real (YAGNI); complexidade adicional
+  MUST ser registrada na seção "Complexity Tracking" do plano.
+
+**Rationale**: restringir a execução ao binário `llama-server.exe` com lista de argumentos elimina
+superfície de injeção de shell e simplifica a auditoria de segurança.
+
+## Restrições Técnicas e Stack
+
+- **Desktop**: Tauri 2.x, alvo Windows 10/11 x64.
+- **Backend**: Rust (stable), com `cargo fmt` e `cargo clippy -- -D warnings` obrigatórios.
+- **Frontend**: Angular 22 + TypeScript (standalone components + Signals, `strict: true`).
+- **Dependências externas**: `llama-server.exe` e modelos `.gguf` fornecidos pelo usuário;
+  nenhum binário de terceiros é distribuído com o app.
+- **Leitura de VRAM**: consulta local ao driver/API de GPU Windows para leitura da VRAM livre real
+  de uma GPU dedicada única (hardware de referência: RTX 3060 12 GB).
+- **Persistência**: arquivos de configuração locais versionados por schema, com migração
+  automática entre versões do app e backup antes de migrar.
+- **Comunicação UI ↔ backend**: exclusivamente via comandos e eventos Tauri tipados; saída da tela
+  "shell" e status de instâncias MUST ser transmitidos por eventos (streaming), não por polling da
+  UI.
+
+## Fluxo de Desenvolvimento e Quality Gates
+
+- O desenvolvimento MUST seguir o fluxo Spec Kit: `specify` → `clarify` (quando necessário) →
+  `plan` → `tasks` → `implement`.
+- Todo `plan.md` MUST conter um "Constitution Check" verificando os Princípios I–VII antes da
+  fase de design e novamente após.
+- Gates obrigatórios antes de merge:
+  - `cargo test`, `cargo fmt --check` e `cargo clippy -- -D warnings` sem falhas;
+  - `tsc --noEmit`, lint, testes unitários (Vitest) e E2E desktop (`WebdriverIO`) do frontend sem erros;
+  - teste de integração do ciclo de vida e reinício de processos (fake `llama-server`) passando;
+  - testes unitários da guarda de VRAM (reserva mínima de 2 GB e modo `Somente CPU`) passando;
+  - verificação manual de ausência de processos órfãos ao sair do app.
+- Mudanças que afetem formato de perfis/configuração MUST incluir migração e teste de migração.
+
+## Governance
+
+- Esta constituição prevalece sobre quaisquer outras práticas do projeto. Em conflito, ela vence.
+- **Emendas** MUST ser feitas via `/speckit-constitution`, com Sync Impact Report, justificativa e,
+  quando aplicável, plano de migração para specs/planos existentes.
+- **Versionamento** (SemVer):
+  - MAJOR: remoção ou redefinição incompatível de princípios;
+  - MINOR: novo princípio/seção ou expansão material de diretrizes;
+  - PATCH: esclarecimentos e correções de redação.
+- **Compliance**: toda revisão de PR MUST verificar aderência aos princípios; violações MUST ser
+  corrigidas ou justificadas explicitamente em "Complexity Tracking".
+
+**Version**: 2.1.0 | **Ratified**: 2026-11-18 | **Last Amended**: 2026-11-18
