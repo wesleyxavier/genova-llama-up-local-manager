@@ -1,12 +1,13 @@
 <!--
 SYNC IMPACT REPORT
-- Version change: 2.0.0 → 2.1.0 (MINOR: troca da stack frontend para Angular 22 + TypeScript e
-  inclusão de telemetria/controle local `/metrics` e `/slots` no Princípio V)
+- Version change: 2.1.0 → 2.2.0 (MINOR: novo Princípio VIII — Design System, Consistência Visual
+  e Experiência do Usuário; atualização da seção Restrições Técnicas com design system no frontend)
 - Princípios/seções modificados:
-  - V. Local-First e Privacidade (explicitadas requisições locais `/health`, `/metrics` e `/slots`
-    às instâncias gerenciadas pelo app)
-  - Restrições Técnicas e Stack (substituído React + Vite por Angular 22 + TypeScript strict)
-  - Fluxo de Desenvolvimento e Quality Gates (incluídos Vitest e E2E WebdriverIO)
+  - Adicionado: VIII. Design System, Consistência Visual e Experiência do Usuário
+  - Restrições Técnicas e Stack (incluído Angular Material + CDK como design system padrão,
+    Storybook para catálogo de componentes, testes visuais de regressão)
+  - Fluxo de Desenvolvimento e Quality Gates (incluído "Constitution Check" que cobre
+    Princípios I–VIII, e gate de consistência visual)
 - TODOs adiados: nenhum
 -->
 
@@ -145,11 +146,46 @@ acessível na bandeja, alertar sobre falhas críticas e evitar comportamento inv
 **Rationale**: restringir a execução ao binário `llama-server.exe` com lista de argumentos elimina
 superfície de injeção de shell e simplifica a auditoria de segurança.
 
+### VIII. Design System, Consistência Visual e Experiência do Usuário
+
+- O app MUST implementar um **design system único** com tokens de design (cores, tipografia,
+  espaçamento, bordas, sombras) centralizados em temas claro e escuro, aplicados consistentemente
+  em todos os componentes.
+- A UI MUST ser construída com **Angular Material** como biblioteca de componentes base, com tema
+  customizado que reflita a identidade visual do app (não o tema padrão do Material).
+- Cada estado de componente (normal, hover, ativo, desabilitado, erro, carregando, vazio) MUST
+  ter tratamento visual distinto e consistente em toda a aplicação.
+- **Micro-interações** (transições, animações de feedback, loading states) MUST ser usadas com
+  moderação para informar o usuário — animações decorativas sem propósito funcional MUST ser
+  evitadas.
+- A interface MUST ser **acessível**: contraste WCAG 2.1 AA (mínimo 4.5:1 para texto normal),
+  navegação por teclado completa, foco visível em todos os elementos interativos e suporte a
+  leitores de tela (aria-labels, roles, live regions).
+- O layout MUST se adaptar suavemente ao redimensionamento da janela (design responsivo dentro
+  do contêiner desktop), sem quebras visuais ou conteúdo cortado.
+- O app MUST persistir **tamanho e posição da janela** entre sessões.
+- A tela "shell" (Princípio IV) MUST usar tipografia monoespaçada com syntax highlighting visual
+  para níveis de log (INFO, WARN, ERROR), preservando a legibilidade em ambos os temas.
+- O **card de perfil/instância** na tela principal MUST exibir: nome, status com cor semântica
+  (verde=ativo, amarelo=iniciando, vermelho=erro, cinza=parado), porta, modelo, tempo ativo e
+  controles de ação, em layout limpo e sem poluição visual.
+- **Ícones** MUST seguir um conjunto consistente (Material Icons) e MUST ter significado claro
+  sem depender exclusivamente de cor para transmitir informação.
+
+**Rationale**: ferramentas de desenvolvedor com múltiplas instâncias e status em tempo real
+exigem hierarquia visual clara, feedback imediato e consistência para não gerar confusão ou
+erros de operação. Um design system único elimina decisões visuais ad hoc e garante que a
+estética evolua de forma coesa.
+
 ## Restrições Técnicas e Stack
 
 - **Desktop**: Tauri 2.x, alvo Windows 10/11 x64.
 - **Backend**: Rust (stable), com `cargo fmt` e `cargo clippy -- -D warnings` obrigatórios.
-- **Frontend**: Angular 22 + TypeScript (standalone components + Signals, `strict: true`).
+- **Frontend**: Angular 22 + TypeScript (standalone components + Signals, `strict: true`),
+  Angular Material + CDK como design system base com tema customizado.
+- **Catálogo de componentes**: Storybook para desenvolvimento e documentação visual dos
+  componentes Angular, garantindo regressão visual detectável entre versões.
+- **Ícones**: Material Icons (conjunto fechado e previsível).
 - **Dependências externas**: `llama-server.exe` e modelos `.gguf` fornecidos pelo usuário;
   nenhum binário de terceiros é distribuído com o app.
 - **Leitura de VRAM**: consulta local ao driver/API de GPU Windows para leitura da VRAM livre real
@@ -164,14 +200,17 @@ superfície de injeção de shell e simplifica a auditoria de segurança.
 
 - O desenvolvimento MUST seguir o fluxo Spec Kit: `specify` → `clarify` (quando necessário) →
   `plan` → `tasks` → `implement`.
-- Todo `plan.md` MUST conter um "Constitution Check" verificando os Princípios I–VII antes da
+- Todo `plan.md` MUST conter um "Constitution Check" verificando os Princípios I–VIII antes da
   fase de design e novamente após.
 - Gates obrigatórios antes de merge:
   - `cargo test`, `cargo fmt --check` e `cargo clippy -- -D warnings` sem falhas;
-  - `tsc --noEmit`, lint, testes unitários (Vitest) e E2E desktop (`WebdriverIO`) do frontend sem erros;
+  - `tsc --noEmit`, lint, testes unitários (Vitest) e E2E desktop (`WebdriverIO`) do frontend
+    sem erros;
   - teste de integração do ciclo de vida e reinício de processos (fake `llama-server`) passando;
   - testes unitários da guarda de VRAM (reserva mínima de 2 GB e modo `Somente CPU`) passando;
-  - verificação manual de ausência de processos órfãos ao sair do app.
+  - verificação manual de ausência de processos órfãos ao sair do app;
+  - **consistência visual**: Storybook com pelo menos um smoke-test de cada componente e
+    verificação visual manual nos temas claro e escuro antes de merge de mudanças de UI.
 - Mudanças que afetem formato de perfis/configuração MUST incluir migração e teste de migração.
 
 ## Governance
@@ -186,4 +225,4 @@ superfície de injeção de shell e simplifica a auditoria de segurança.
 - **Compliance**: toda revisão de PR MUST verificar aderência aos princípios; violações MUST ser
   corrigidas ou justificadas explicitamente em "Complexity Tracking".
 
-**Version**: 2.1.0 | **Ratified**: 2026-11-18 | **Last Amended**: 2026-11-18
+**Version**: 2.2.0 | **Ratified**: 2026-11-18 | **Last Amended**: 2026-11-20
