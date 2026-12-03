@@ -95,6 +95,20 @@ npm run tauri build
 - Rust e toolchain do Tauri (para build do app desktop)
 - llama-server (binário do llama.cpp) disponível no sistema para rodar as instâncias
 
+## Plataformas suportadas e roadmap
+
+- **Windows**: único suporte atual (Windows 11). O backend usa APIs específicas do Windows (Job Object em `src-tauri/src/infra/process_win.rs`) e dados em `%APPDATA%\LlamaServerManager\`.
+- **Linux**: não suportado. Inclusão planejada para uma versão futura. Pontos a tratar:
+  - controle de processos e árvore de processos (process group / `/proc`) atrás de uma abstração por plataforma;
+  - diretórios de dados e config (XDG);
+  - bandeja do sistema (`libayatana-appindicator`);
+  - leitura de VRAM (NVML funciona com driver NVIDIA; outras GPUs exigem novo provider);
+  - empacotamento (AppImage/deb/rpm) e CI de release.
+
+## Status do projeto
+
+O projeto ainda precisa de **refinamento** antes de uma liberação pública: acabamento geral, correção das pendências conhecidas e conclusão do redesign de UI.
+
 ## Regras deste projeto
 
 Governança global em `~/.agents/rules/` (authorization, workflow, worktree, branch-naming, openspec-naming, tasks-structure, docker-isolation, graphify-update, graphify-pre-commit-rule).

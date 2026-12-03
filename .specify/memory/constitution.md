@@ -1,13 +1,18 @@
 <!--
 SYNC IMPACT REPORT
-- Version change: 2.1.0 → 2.2.0 (MINOR: novo Princípio VIII — Design System, Consistência Visual
-  e Experiência do Usuário; atualização da seção Restrições Técnicas com design system no frontend)
+- Version change: 2.2.0 → 3.0.0 (MAJOR: remoção da proibição de divisão parcial GPU/CPU;
+  introdução de modo híbrido MoE; novos princípios para MTP e mmproj; redefinição da
+  guarda de VRAM com fórmula por modo)
 - Princípios/seções modificados:
-  - Adicionado: VIII. Design System, Consistência Visual e Experiência do Usuário
-  - Restrições Técnicas e Stack (incluído Angular Material + CDK como design system padrão,
-    Storybook para catálogo de componentes, testes visuais de regressão)
-  - Fluxo de Desenvolvimento e Quality Gates (incluído "Constitution Check" que cobre
-    Princípios I–VIII, e gate de consistência visual)
+  - I. Perfis de Ativação: removida proibição de divisão parcial; adicionados modos
+    GPU, Somente CPU e Híbrido (MoE na CPU); validação condicional de mmproj e MTP
+  - II. Gerenciamento de Processos, VRAM e Multi-instância: fórmula de VRAM agora
+    depende do modo (GPU / CPU / MoE híbrido); cache --moe-cache-mib conta na VRAM
+    no modo híbrido
+  - Restrições Técnicas e Stack: adicionados parâmetros --cmoe, --moe-cache-mib,
+    --spec-type, --model-draft, --mmproj, --no-mmproj-offload, --reasoning-budget,
+    --parallel, --fit, --cache-type-k/v, --ngld, --load-mode
+- Adicionado: IX. Especulação (MTP / Ngram) e Multimodal (mmproj)
 - TODOs adiados: nenhum
 -->
 
@@ -22,24 +27,39 @@ Aplicativo desktop Windows, construído com Tauri, que gerencia a ativação de 
 ### I. Perfis de Ativação: Padrão + Customizável
 
 - O app MUST fornecer um **perfil padrão** composto por: caminho do `llama-server.exe`, caminho
-  do modelo `.gguf` e um conjunto padrão de argumentos de linha de comando (ex.: `-m`, `-c`,
-  `--host`, `--port`).
-- O usuário MUST apontar os caminhos do `llama-server.exe` e do `.gguf` já existentes em disco;
-  o app MUST NOT empacotar (bundle) nem baixar binários ou modelos.
+  do modelo `.gguf` principal e um conjunto padrão de argumentos de linha de comando (ex.: `-m`,
+  `-c`, `--host`, `--port`).
+- O usuário MUST apontar os caminhos do `llama-server.exe` e do `.gguf` principal já existentes
+  em disco; o app MUST NOT empacotar (bundle) nem baixar binários ou modelos.
 - O usuário MUST poder criar, duplicar, editar, renomear e excluir **perfis customizados**; o
-  perfil padrão MUST NOT ser excluível, sendo restaurável aos valores de fábrica a qualquer momento.
+  perfil padrão MUST NOT ser excluível, sendo restaurável aos valores de fábrica a qualquer
+  momento.
 - Toda ativação MUST ser executada internamente pelo app a partir dos argumentos do perfil; o app
   MUST NOT executar scripts externos (`.ps1`, `.bat` ou equivalentes).
-- Cada perfil MUST selecionar um entre dois modos de processamento:
-  1. **GPU** (padrão): modelo carregado integralmente na GPU; ou
-  2. **Somente CPU** (configuração especial): execução sem uso de GPU.
-  O app MUST NOT permitir divisão parcial do modelo entre GPU e CPU.
+- Cada perfil MUST selecionar um entre três modos de processamento:
+  1. **GPU** (padrão): modelo carregado integralmente na GPU (`-ngl 999`); ou
+  2. **Somente CPU** (configuração especial): execução sem uso de GPU (`-ngl 0`); ou
+  3. **Híbrido MoE** (configuração especial): experts de Mixture of Experts mantidos na CPU
+     (`-cmoe`) com reserva de cache GPU (`--moe-cache-mib`), enquanto o resto do modelo é
+     carregado na GPU (`-ngl 999`).
 - Antes de ativar, o app MUST validar o perfil (arquivos existem, porta válida, argumentos
   obrigatórios presentes) e MUST exibir a linha de comando final que será executada.
+- Quando o modo **Híbrido MoE** estiver selecionado, o app MUST incluir `-cmoe` e
+  `--moe-cache-mib` na linha de comando. O valor de `--moe-cache-mib` (em MiB) é configurável
+  pelo usuário.
+- O parâmetro `--mmproj` (caminho do modelo multimodal) é **condicional**: só é incluído na
+  linha de comando se o usuário ativar explicitamente o mmproj no perfil. Quando ativado, o
+  caminho do arquivo `.gguf` do mmproj é **obrigatório**.
+- O parâmetro `--model-draft` (caminho do modelo draft para especulação MTP/ngram) é
+  **condicional**: só é incluído na linha de comando se o usuário ativar explicitamente o MTP
+  no perfil. Quando ativado, o caminho do arquivo `.gguf` do draft model é **obrigatório**.
+- Quando o mmproj estiver ativado, a flag `--no-mmproj-offload` (manter o projector na CPU)
+  é opcional e configurável pelo usuário.
 
 **Rationale**: o valor central do produto é ativar o `llama-server` com um clique usando uma
-configuração previsível e sem latência oculta de offloading parcial em CPU, mantendo a execução
-sob controle total do aplicativo.
+configuração previsível, suportando tanto modelos convencionais quanto arquiteturas MoE com
+experts na CPU e modelos com especulação multi-token, mantendo a execução sob controle total
+do aplicativo.
 
 ### II. Gerenciamento de Processos, VRAM e Multi-instância
 
@@ -49,11 +69,16 @@ sob controle total do aplicativo.
   apenas na porta.
 - Cada instância MUST usar uma **porta exclusiva**; o app MUST bloquear a ativação quando a porta
   já estiver em uso (por outra instância gerenciada ou por processo externo).
-- Antes de cada ativação de perfil **GPU** (inclusive reinícios automáticos), o app MUST verificar
-  se `VRAM livre real − tamanho do modelo ≥ reserva para contexto` (mínimo obrigatório de 2 GB, já
-  descontando monitores, sistema e instâncias ativas). Se não couber ou se a VRAM não puder ser
-  lida, a ativação GPU MUST ser bloqueada com explicação (perfis **Somente CPU** permanecem
-  disponíveis).
+- Antes de cada ativação, o app MUST verificar a VRAM disponível conforme a fórmula do modo
+  selecionado:
+  - **Modo GPU**: `VRAM livre − tamanho do modelo ≥ reserva para contexto` (mínimo obrigatório
+    de 2 GB, já descontando monitores, sistema e instâncias ativas). Se não couber ou se a VRAM
+    não puder ser lida, a ativação GPU MUST ser bloqueada com explicação (perfis **Somente CPU**
+    e **Híbrido MoE** permanecem disponíveis).
+  - **Modo Somente CPU**: nenhuma verificação de VRAM é necessária.
+  - **Modo Híbrido MoE**: `VRAM livre − tamanho do modelo (excluindo experts) −
+    --moe-cache-mib ≥ reserva para contexto` (mínimo obrigatório de 2 GB). Se não couber ou se
+    a VRAM não puder ser lida, a ativação Híbrido MoE MUST ser bloqueada com explicação.
 - Cada instância MUST ter controle individual (iniciar, parar, reiniciar) e status visível:
   `parado`, `iniciando`, `ativo`, `reiniciando (tentativa N de 5)`, `erro`, `encerrando`.
 - O status `ativo` MUST ser confirmado por verificação de saúde (endpoint `/health` do
@@ -67,7 +92,8 @@ sob controle total do aplicativo.
 
 **Rationale**: rodar múltiplos modelos em paralelo exige controle rígido de porta, de memória de
 vídeo (deixando folga para contexto) e de recuperação automática sem gerar processos órfãos ou
-loops infinitos de falha.
+loops infinitos de falha. O modo Híbrido MoE exige cálculo diferenciado porque os experts na CPU
+não consomem VRAM, mas o cache `--moe-cache-mib` sim.
 
 ### III. Test-First no Backend Rust (NON-NEGOTIABLE)
 
@@ -177,6 +203,37 @@ exigem hierarquia visual clara, feedback imediato e consistência para não gera
 erros de operação. Um design system único elimina decisões visuais ad hoc e garante que a
 estética evolua de forma coesa.
 
+### IX. Especulação (MTP / Ngram) e Multimodal (mmproj)
+
+- Quando um perfil ativa o **MTP (Multi-Token Prediction)** ou **ngram speculative decoding**,
+  o app MUST incluir `--spec-type` (ex.: `draft-mtp`, `ngram-map-k4v`) e `--model-draft`
+  (caminho do modelo draft `.gguf`) na linha de comando. O draft model é **obrigatório** quando
+  o modo especulação está ativado.
+- O app MUST expor `--spec-draft-n-max` (número de tokens a draftar) como campo configurável
+  quando a especulação estiver ativa.
+- Quando um perfil ativa o **mmproj (multimodal projector)**, o app MUST incluir `--mmproj`
+  (caminho do modelo `.gguf` do projector) na linha de comando. O mmproj é **obrigatório**
+  quando a multimodalidade está ativada.
+- A flag `--no-mmproj-offload` (manter o projector na CPU) é opcional e configurável pelo
+  usuário quando o mmproj está ativo.
+- O parâmetro `--reasoning-budget` (orçamento de tokens para raciocínio/pensamento) é opcional
+  e configurável pelo usuário. Valores: `-1` (ilimitado), `0` (fim imediato), ou número positivo
+  de tokens.
+- O parâmetro `--parallel` (número de slots do servidor) é opcional e configurável pelo usuário.
+  O valor padrão é `-1` (auto).
+- O parâmetro `--fit` (ajuste automático para caber na memória) é opcional e configurável pelo
+  usuário (`on` ou `off`).
+- O parâmetro `--cache-type-k` e `--cache-type-v` (tipos de cache KV para K e V) são opcionais
+  e configuráveis pelo usuário (ex.: `q8_0`, `q4_0`, `f16`).
+- O parâmetro `--load-mode` (modo de carregamento do modelo) é opcional e configurável pelo
+  usuário (ex.: `auto`, `mmap`, `none`).
+- O parâmetro `--ngld` (camadas GPU do draft model, `-ngld`) é incluído automaticamente quando
+  a especulação está ativa, com valor padrão `999`.
+
+**Rationale**: modelos com especulação multi-token e multimodalidade exigem parâmetros adicionais
+que não se aplicam a todos os perfis. Torná-los condicionais mantém a interface limpa para usuários
+que não precisam dessas funcionalidades, enquanto os disponibiliza quando ativados.
+
 ## Restrições Técnicas e Stack
 
 - **Desktop**: Tauri 2.x, alvo Windows 10/11 x64.
@@ -188,26 +245,31 @@ estética evolua de forma coesa.
 - **Ícones**: Material Icons (conjunto fechado e previsível).
 - **Dependências externas**: `llama-server.exe` e modelos `.gguf` fornecidos pelo usuário;
   nenhum binário de terceiros é distribuído com o app.
-- **Leitura de VRAM**: consulta local ao driver/API de GPU Windows para leitura da VRAM livre real
-  de uma GPU dedicada única (hardware de referência: RTX 3060 12 GB).
+- **Leitura de VRAM**: consulta local ao driver/API de GPU Windows para leitura da VRAM livre
+  real de uma GPU dedicada única (hardware de referência: RTX 3060 12 GB).
+- **Fórmula de KV cache**: o tamanho do KV cache é calculado com base nos tipos de cache
+  configurados (`--cache-type-k`, `--cache-type-v`). Os tipos suportados incluem `q8_0`,
+  `q4_0`, `f16` e outros reportados pelo `llama-server --help`. O app deve usar os metadados
+  reais do modelo `.gguf` para calcular o tamanho exato.
 - **Persistência**: arquivos de configuração locais versionados por schema, com migração
   automática entre versões do app e backup antes de migrar.
-- **Comunicação UI ↔ backend**: exclusivamente via comandos e eventos Tauri tipados; saída da tela
-  "shell" e status de instâncias MUST ser transmitidos por eventos (streaming), não por polling da
-  UI.
+- **Comunicação UI ↔ backend**: exclusivamente via comandos e eventos Tauri tipados; saída da
+  tela "shell" e status de instâncias MUST ser transmitidos por eventos (streaming), não por
+  polling da UI.
 
 ## Fluxo de Desenvolvimento e Quality Gates
 
 - O desenvolvimento MUST seguir o fluxo Spec Kit: `specify` → `clarify` (quando necessário) →
   `plan` → `tasks` → `implement`.
-- Todo `plan.md` MUST conter um "Constitution Check" verificando os Princípios I–VIII antes da
+- Todo `plan.md` MUST conter um "Constitution Check" verificando os Princípios I–IX antes da
   fase de design e novamente após.
 - Gates obrigatórios antes de merge:
   - `cargo test`, `cargo fmt --check` e `cargo clippy -- -D warnings` sem falhas;
   - `tsc --noEmit`, lint, testes unitários (Vitest) e E2E desktop (`WebdriverIO`) do frontend
     sem erros;
   - teste de integração do ciclo de vida e reinício de processos (fake `llama-server`) passando;
-  - testes unitários da guarda de VRAM (reserva mínima de 2 GB e modo `Somente CPU`) passando;
+  - testes unitários da guarda de VRAM (reserva mínima de 2 GB, modo `Somente CPU` e modo
+    Híbrido MoE) passando;
   - verificação manual de ausência de processos órfãos ao sair do app;
   - **consistência visual**: Storybook com pelo menos um smoke-test de cada componente e
     verificação visual manual nos temas claro e escuro antes de merge de mudanças de UI.
@@ -225,4 +287,4 @@ estética evolua de forma coesa.
 - **Compliance**: toda revisão de PR MUST verificar aderência aos princípios; violações MUST ser
   corrigidas ou justificadas explicitamente em "Complexity Tracking".
 
-**Version**: 2.2.0 | **Ratified**: 2026-11-18 | **Last Amended**: 2026-11-20
+**Version**: 3.0.0 | **Ratified**: 2026-11-18 | **Last Amended**: 2026-12-01
