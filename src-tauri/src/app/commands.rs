@@ -1,10 +1,13 @@
 use crate::app::events::{InstanceState, OrphanInstanceInfo};
 use crate::app::instance_manager::{InstanceManager, OrphanAction, VramStatusResponse};
-use crate::app::tray::sync_tray_menu;
+use crate::app::local_api::LocalApiServer;
+use crate::app::tray::{sync_tray_menu, sync_tray_menu_with_stats};
 use crate::domain::config::{ApiError, ApiErrorCode, AppSettings};
 use crate::domain::log_classifier::{AppAlert, ShellLine};
-use crate::domain::profile::{CommandPreview, Profile, ProfileInput};
+use crate::domain::memory_estimator::MemoryEstimate;
+use crate::domain::profile::{CommandPreview, Profile, ProfileInput, ProfileRole};
 use crate::infra::health_probe::{EraseSlotResult, HealthCheckResult};
+use crate::infra::port_probe::PortOwnerInfo;
 use crate::infra::storage::CleanLogsResult;
 use serde::Serialize;
 use std::path::PathBuf;
@@ -107,6 +110,30 @@ pub fn preview_profile_command(
 }
 
 #[tauri::command]
+pub async fn estimate_profile_memory(
+    mgr: State<'_, Arc<InstanceManager>>,
+    profile: ProfileInput,
+) -> Result<MemoryEstimate, ApiError> {
+    Ok(mgr.estimate_profile_memory(&profile).await)
+}
+
+#[tauri::command]
+pub async fn inspect_port_owner(
+    mgr: State<'_, Arc<InstanceManager>>,
+    port: u16,
+) -> Result<Option<PortOwnerInfo>, ApiError> {
+    Ok(mgr.inspect_port_owner(port).await)
+}
+
+#[tauri::command]
+pub async fn suggest_next_port(
+    mgr: State<'_, Arc<InstanceManager>>,
+    role: ProfileRole,
+) -> Result<u16, ApiError> {
+    Ok(mgr.suggest_next_port(role).await)
+}
+
+#[tauri::command]
 pub async fn list_instances(
     mgr: State<'_, Arc<InstanceManager>>,
 ) -> Result<Vec<InstanceState>, ApiError> {
@@ -116,8 +143,16 @@ pub async fn list_instances(
 #[tauri::command]
 pub async fn get_vram_status(
     mgr: State<'_, Arc<InstanceManager>>,
+    app: AppHandle,
 ) -> Result<VramStatusResponse, ApiError> {
-    Ok(mgr.get_vram_status().await)
+    let status = mgr.get_vram_status().await;
+    sync_tray_menu_with_stats(
+        &app,
+        &mgr.list_instances().await,
+        status.vram.as_ref(),
+        Some(&status.host_stats),
+    );
+    Ok(status)
 }
 
 #[tauri::command]
@@ -125,8 +160,11 @@ pub async fn start_instance(
     mgr: State<'_, Arc<InstanceManager>>,
     app: AppHandle,
     profile_id: String,
+    force_replace_principal: Option<bool>,
 ) -> Result<InstanceState, ApiError> {
-    let res = mgr.start_instance(&profile_id).await;
+    let res = mgr
+        .start_instance(&profile_id, force_replace_principal.unwrap_or(false))
+        .await;
     sync_tray_menu(&app, &mgr.list_instances().await);
     res
 }
@@ -261,12 +299,34 @@ pub async fn get_settings(mgr: State<'_, Arc<InstanceManager>>) -> Result<AppSet
     Ok(mgr.get_settings().await)
 }
 
+pub async fn apply_settings_with_local_api(
+    mgr: &InstanceManager,
+    local_api: &LocalApiServer,
+    settings: AppSettings,
+) -> Result<AppSettings, ApiError> {
+    let previous = mgr.get_settings().await;
+    settings.validate()?;
+    local_api
+        .reload(settings.local_api_enabled, settings.local_api_port)
+        .await?;
+    match mgr.update_settings(settings).await {
+        Ok(saved) => Ok(saved),
+        Err(err) => {
+            let _ = local_api
+                .reload(previous.local_api_enabled, previous.local_api_port)
+                .await;
+            Err(err)
+        }
+    }
+}
+
 #[tauri::command]
 pub async fn update_settings(
     mgr: State<'_, Arc<InstanceManager>>,
+    local_api: State<'_, Arc<LocalApiServer>>,
     settings: AppSettings,
 ) -> Result<AppSettings, ApiError> {
-    mgr.update_settings(settings).await
+    apply_settings_with_local_api(&mgr, &local_api, settings).await
 }
 
 #[tauri::command]
@@ -346,9 +406,102 @@ pub async fn hide_main_window(app: AppHandle) -> Result<(), ApiError> {
 #[tauri::command]
 pub async fn shutdown_and_quit(
     mgr: State<'_, Arc<InstanceManager>>,
+    local_api: State<'_, Arc<LocalApiServer>>,
     app: AppHandle,
 ) -> Result<(), ApiError> {
+    local_api.stop().await;
     mgr.shutdown_all().await;
     app.exit(0);
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::app::events::{
+        EventSink, OrphanInstanceInfo, TelemetryUpdatedPayload, VramUpdatedPayload,
+    };
+    use crate::domain::log_classifier::{AppAlert, ShellLine};
+    use crate::domain::vram::{VramProvider, VramSnapshot};
+    use crate::infra::health_probe::HttpHealthProbe;
+    use crate::infra::port_probe::TcpPortChecker;
+    use crate::infra::storage::StoragePaths;
+    use std::net::TcpListener;
+    use tempfile::TempDir;
+
+    struct DummyVram;
+    impl VramProvider for DummyVram {
+        fn read_vram(&self) -> Result<VramSnapshot, ApiError> {
+            Ok(VramSnapshot {
+                gpu_name: "Dummy".into(),
+                total_bytes: 12 * 1024 * 1024 * 1024,
+                used_bytes: 2 * 1024 * 1024 * 1024,
+                free_bytes: 10 * 1024 * 1024 * 1024,
+                gpu_temperature_c: None,
+                driver_version: None,
+            })
+        }
+    }
+
+    struct NoopSink;
+    impl EventSink for NoopSink {
+        fn emit_instance_state(&self, _state: &InstanceState) {}
+        fn emit_shell_line(&self, _line: &ShellLine) {}
+        fn emit_alert(&self, _alert: &AppAlert) {}
+        fn emit_vram_updated(&self, _payload: &VramUpdatedPayload) {}
+        fn emit_telemetry_updated(&self, _payload: &TelemetryUpdatedPayload) {}
+        fn emit_orphans_found(&self, _orphans: &[OrphanInstanceInfo]) {}
+        fn notify_if_window_hidden(&self, _title: &str, _body: &str) {}
+    }
+
+    fn free_port() -> u16 {
+        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        listener.local_addr().unwrap().port()
+    }
+
+    #[tokio::test]
+    async fn update_settings_reloads_local_api_and_handles_occupied_port() {
+        let dir = TempDir::new().unwrap();
+        let mgr = InstanceManager::new(
+            StoragePaths::from_base_dir(dir.path().join("appdata")),
+            Arc::new(DummyVram),
+            Arc::new(TcpPortChecker),
+            Arc::new(HttpHealthProbe::new()),
+            Arc::new(NoopSink),
+        )
+        .unwrap();
+        let local_api = LocalApiServer::new(Arc::clone(&mgr));
+
+        let port1 = free_port();
+        let mut settings = mgr.get_settings().await;
+        settings.local_api_enabled = true;
+        settings.local_api_port = port1;
+
+        let saved = apply_settings_with_local_api(&mgr, &local_api, settings.clone())
+            .await
+            .unwrap();
+        assert!(saved.local_api_enabled);
+        assert_eq!(saved.local_api_port, port1);
+        assert_eq!(local_api.bound_addr().await.unwrap().port(), port1);
+
+        let occupied = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let blocked_port = occupied.local_addr().unwrap().port();
+        let mut bad_settings = saved.clone();
+        bad_settings.local_api_port = blocked_port;
+
+        let err = apply_settings_with_local_api(&mgr, &local_api, bad_settings)
+            .await
+            .unwrap_err();
+        assert_eq!(err.code, ApiErrorCode::LocalApiBindFailed);
+        assert_eq!(mgr.get_settings().await.local_api_port, port1);
+        assert_eq!(local_api.bound_addr().await.unwrap().port(), port1);
+
+        let mut disable_settings = saved;
+        disable_settings.local_api_enabled = false;
+        let disabled = apply_settings_with_local_api(&mgr, &local_api, disable_settings)
+            .await
+            .unwrap();
+        assert!(!disabled.local_api_enabled);
+        assert!(!local_api.is_running().await);
+    }
 }

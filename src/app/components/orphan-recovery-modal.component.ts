@@ -1,57 +1,109 @@
-import { Component, inject } from '@angular/core';
+import { CdkTrapFocus } from '@angular/cdk/a11y';
+import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
 import { InstancesStore } from '../services/instances.store';
+import { ActionButtonComponent } from '../ui/action-button.component';
+import { IconComponent } from '../ui/icon.component';
+import { StatusPillComponent } from '../ui/status-pill.component';
 
+/**
+ * Modal de recuperação exibido quando processos `llama-server` remanescentes
+ * são detectados na inicialização após encerramento abrupto.
+ */
 @Component({
   selector: 'app-orphan-recovery-modal',
   standalone: true,
+  imports: [CdkTrapFocus, ActionButtonComponent, IconComponent, StatusPillComponent],
+  changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @if (store.orphans().length > 0) {
       <div
         data-testid="orphan-recovery-modal"
-        class="fixed inset-0 z-50 bg-[#060e20]/85 backdrop-blur-md flex items-center justify-center p-4"
+        class="fixed inset-0 z-50 bg-[color-mix(in_srgb,var(--lsm-ink-primary)_32%,transparent)] backdrop-blur-xs flex items-center justify-center p-4"
       >
-        <div class="w-full max-w-lg rounded-xl bg-[#171f33] border border-[#f59e0b]/40 shadow-2xl overflow-hidden">
-          <div class="p-4 bg-[#222a3d]/70">
-            <h3 class="text-base font-semibold text-[#f59e0b]">
-              Instâncias Remanescentes Detectadas
-            </h3>
-            <p class="text-xs text-[#bdc8d1] mt-1">
-              O aplicativo detectou processos <code class="font-mono-tabular">llama-server</code> iniciados
-              anteriormente que ainda estão em execução após um encerramento abrupto. Escolha encerrá-los ou
-              reassumir o controle.
-            </p>
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="orphan-recovery-modal-title"
+          aria-describedby="orphan-recovery-modal-desc orphan-recovery-modal-note"
+          tabindex="-1"
+          cdkTrapFocus
+          [cdkTrapFocusAutoCapture]="true"
+          class="w-full max-w-xl rounded-[var(--lsm-radius-card)] bg-[var(--lsm-surface)] border border-[var(--lsm-status-warn-border)] shadow-[var(--lsm-shadow-card)] overflow-hidden"
+        >
+          <div class="p-5 border-b border-[var(--lsm-border-subtle)] flex items-start gap-3">
+            <div
+              class="w-10 h-10 rounded-[var(--lsm-radius-control)] bg-[var(--lsm-status-warn-bg)] text-[var(--lsm-status-warn)] border border-[var(--lsm-status-warn-border)] flex items-center justify-center shrink-0"
+            >
+              <lsm-icon name="warning" [size]="20" />
+            </div>
+            <div class="flex flex-col gap-1">
+              <h2
+                id="orphan-recovery-modal-title"
+                class="m-0 text-base font-semibold text-[var(--lsm-ink-primary)]"
+              >
+                Instâncias remanescentes detectadas
+              </h2>
+              <p
+                id="orphan-recovery-modal-desc"
+                class="m-0 text-xs text-[var(--lsm-ink-secondary)] leading-relaxed"
+              >
+                O aplicativo detectou processos <code class="font-mono-tabular">llama-server</code>
+                iniciados anteriormente que continuam em execução após um encerramento abrupto.
+                Escolha reassumir o controle ou encerrá-los.
+              </p>
+            </div>
           </div>
 
-          <div class="p-4 flex flex-col gap-2.5 max-h-64 overflow-y-auto">
+          <div class="p-5 flex flex-col gap-3 max-h-72 overflow-y-auto">
             @for (orphan of store.orphans(); track orphan.profile_id) {
-              <div class="p-3 rounded-lg bg-[#060e20]/70 border border-white/10 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                <div>
-                  <div class="text-sm font-semibold text-[#dae2fd]">{{ orphan.profile_name }}</div>
-                  <div class="font-mono-tabular text-[11px] text-[#87929a]">
-                    PID {{ orphan.pid }} • Porta {{ orphan.port }} • /health:
-                    <span [class]="orphan.healthy ? 'text-[#56e5a9]' : 'text-[#f59e0b]'">
-                      {{ orphan.healthy ? 'OK' : 'Sem resposta' }}
+              <div
+                class="p-3.5 rounded-[var(--lsm-radius-control)] bg-[var(--lsm-bg)] border border-[var(--lsm-border-subtle)] flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+              >
+                <div class="min-w-0 flex flex-col gap-1.5">
+                  <div class="text-sm font-semibold text-[var(--lsm-ink-primary)] truncate">
+                    {{ orphan.profile_name }}
+                  </div>
+                  <div class="flex flex-wrap items-center gap-2">
+                    <span class="font-mono-tabular text-xs text-[var(--lsm-ink-tertiary)]">
+                      PID {{ orphan.pid }} • Porta {{ orphan.port }}
                     </span>
+                    <lsm-status-pill
+                      [label]="orphan.healthy ? '/health OK' : '/health Sem resposta'"
+                      [tone]="orphan.healthy ? 'active' : 'warn'"
+                      [icon]="orphan.healthy ? 'check_circle' : 'warning'"
+                    />
                   </div>
                 </div>
-                <div class="flex items-center gap-2 shrink-0">
-                  <button
-                    type="button"
-                    (click)="store.resolveOrphan(orphan.profile_id, 'terminate')"
-                    class="px-2.5 py-1.5 rounded-lg bg-[#93000a]/70 hover:bg-[#93000a] text-xs text-[#ffdad6] cursor-pointer"
+
+                <div class="flex flex-wrap items-center gap-2 shrink-0">
+                  <lsm-action-button
+                    variant="danger"
+                    testId="btn-terminate-orphan"
+                    (pressed)="store.resolveOrphan(orphan.profile_id, 'terminate')"
                   >
                     Encerrar
-                  </button>
-                  <button
-                    type="button"
-                    (click)="store.resolveOrphan(orphan.profile_id, 'reattach')"
-                    class="px-2.5 py-1.5 rounded-lg bg-[#38bdf8] hover:bg-[#7bd0ff] text-xs font-semibold text-[#00354a] cursor-pointer"
+                  </lsm-action-button>
+                  <lsm-action-button
+                    variant="primary"
+                    testId="btn-reattach-orphan"
+                    (pressed)="store.resolveOrphan(orphan.profile_id, 'reattach')"
                   >
-                    Reassumir Controle
-                  </button>
+                    Reassumir controle
+                  </lsm-action-button>
                 </div>
               </div>
             }
+
+            <div
+              id="orphan-recovery-modal-note"
+              class="p-3 rounded-[var(--lsm-radius-control)] bg-[var(--lsm-surface-subtle)] border border-[var(--lsm-border-chip)] flex items-start gap-2.5 text-xs text-[var(--lsm-ink-tertiary)]"
+            >
+              <lsm-icon name="info" [size]="18" class="text-[var(--lsm-primary)] mt-0.5" />
+              <span>
+                Perfis marcados com <strong>Iniciar com o app</strong> são reassumidos
+                automaticamente por PID e horário de criação, sem exigir confirmação neste modal.
+              </span>
+            </div>
           </div>
         </div>
       </div>

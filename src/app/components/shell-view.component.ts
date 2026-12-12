@@ -1,13 +1,58 @@
-import { Component, computed, inject, OnInit, signal } from '@angular/core';
+import {
+  CdkFixedSizeVirtualScroll,
+  CdkVirtualForOf,
+  CdkVirtualScrollViewport,
+} from '@angular/cdk/scrolling';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  DestroyRef,
+  effect,
+  inject,
+  input,
+  linkedSignal,
+  OnInit,
+  signal,
+  viewChild,
+  viewChildren,
+} from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { InstancesStore } from '../services/instances.store';
 import { TauriClientService } from '../services/tauri-client.service';
-import { LogLevel, ShellLine } from '../types/ipc';
+import { InstanceStatus, LogLevel, ShellLine } from '../types/ipc';
+import { ActionButtonComponent } from '../ui/action-button.component';
+import { EmptyStateComponent } from '../ui/empty-state.component';
+import { IconComponent } from '../ui/icon.component';
+import { StatusPillComponent } from '../ui/status-pill.component';
 import { AlertBannerComponent } from './alert-banner.component';
 
 export type ShellViewMode = 'single' | 'split' | 'unified';
 export type LevelFilter = 'all' | LogLevel;
 
+const VIEWPORT_ITEM_SIZE_PX = 28;
+const SCROLL_PAUSE_THRESHOLD_PX = 24;
+const SCROLL_RESUME_THRESHOLD_PX = 8;
+
+const STATUS_LABELS: Record<InstanceStatus, string> = {
+  active: 'Ativa',
+  starting: 'Iniciando',
+  restarting: 'Reiniciando',
+  stopping: 'Encerrando',
+  error: 'Erro',
+  stopped: 'Parada',
+};
+
+const LEVEL_LABELS: Record<LogLevel, string> = {
+  info: 'INFO',
+  warn: 'AVISO',
+  error: 'ERRO',
+  debug: 'DEBUG',
+};
+
+/**
+ * Filtra linhas de log por consulta textual, nível semântico e origem (stdout/stderr).
+ */
 export function filterShellLines(
   lines: ShellLine[],
   search: string,
@@ -25,226 +70,445 @@ export function filterShellLines(
   });
 }
 
+/**
+ * Tela de Logs em tempo real em tema claro com modos Individual/Split/Unificada,
+ * filtros em linha única e lista virtualizada com pausa automática ao rolar.
+ */
 @Component({
   selector: 'app-shell-view',
   standalone: true,
-  imports: [FormsModule, AlertBannerComponent],
+  imports: [
+    FormsModule,
+    CdkVirtualScrollViewport,
+    CdkFixedSizeVirtualScroll,
+    CdkVirtualForOf,
+    ActionButtonComponent,
+    EmptyStateComponent,
+    IconComponent,
+    StatusPillComponent,
+    AlertBannerComponent,
+  ],
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  host: {
+    class: 'block h-full min-h-0',
+  },
   template: `
-    <div class="flex flex-col gap-4 h-full" data-testid="shell-view">
-      <!-- Top Header & View Modes -->
-      <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-        <div>
-          <h1 class="text-2xl font-semibold text-[#dae2fd] tracking-tight">
-            Shell & Logs do Sistema
+    <div
+      class="flex flex-col gap-3.5 h-full min-h-0 max-w-[1360px] w-full mx-auto"
+      data-testid="shell-view"
+    >
+      <!-- Cabeçalho e Modos + Ações -->
+      <header class="flex flex-wrap items-center justify-between gap-3 shrink-0">
+        <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1 min-w-0">
+          <h1 class="m-0 text-[22px] font-semibold tracking-tight text-[var(--lsm-ink-primary)]">
+            Logs
           </h1>
-          <p class="text-xs text-[#bdc8d1]">
-            Saída stdout/stderr somente leitura em tempo real por servidor, modo Split ou fluxo unificado.
+          <p class="m-0 text-[13px] text-[var(--lsm-ink-secondary)]">
+            Saída stdout/stderr ao vivo em buffer virtualizado.
           </p>
         </div>
 
         <div class="flex flex-wrap items-center gap-2">
-          <div class="inline-flex rounded-lg bg-[#131b2e] border border-white/10 p-0.5">
-            <button
-              type="button"
-              (click)="viewMode.set('single')"
-              class="px-2.5 py-1 rounded-md text-xs cursor-pointer"
-              [class]="viewMode() === 'single' ? 'bg-[#222a3d] text-[#8ed5ff] font-semibold' : 'text-[#bdc8d1]'"
-            >
-              Aba Individual
-            </button>
-            <button
-              type="button"
-              (click)="viewMode.set('split')"
-              class="px-2.5 py-1 rounded-md text-xs cursor-pointer"
-              [class]="viewMode() === 'split' ? 'bg-[#222a3d] text-[#8ed5ff] font-semibold' : 'text-[#bdc8d1]'"
-            >
-              Modo Split
-            </button>
-            <button
-              type="button"
-              (click)="viewMode.set('unified')"
-              class="px-2.5 py-1 rounded-md text-xs cursor-pointer"
-              [class]="viewMode() === 'unified' ? 'bg-[#222a3d] text-[#8ed5ff] font-semibold' : 'text-[#bdc8d1]'"
-            >
-              Visão Unificada
-            </button>
-          </div>
-
-          <button
-            type="button"
-            (click)="autoScroll.set(!autoScroll())"
-            class="px-2.5 py-1.5 rounded-lg border border-white/10 text-xs font-mono-tabular cursor-pointer"
-            [class]="autoScroll() ? 'bg-[#30c88f]/20 text-[#56e5a9]' : 'bg-[#131b2e] text-[#87929a]'"
+          <!-- Modos de visualização -->
+          <div
+            role="group"
+            aria-label="Modo de visualização dos logs"
+            class="inline-flex items-center p-0.5 rounded-[var(--lsm-radius-control)] bg-[var(--lsm-surface-subtle)] border border-[var(--lsm-border-subtle)]"
           >
-            AUTOSCROLL {{ autoScroll() ? 'ON' : 'OFF' }}
-          </button>
-          <button
-            type="button"
-            (click)="copyLines()"
-            class="px-2.5 py-1.5 rounded-lg bg-[#171f33] hover:bg-[#222a3d] border border-white/10 text-xs text-[#dae2fd] cursor-pointer"
-          >
-            Copiar
-          </button>
-          <button
-            type="button"
-            (click)="exportLogs()"
-            class="px-2.5 py-1.5 rounded-lg bg-[#171f33] hover:bg-[#222a3d] border border-white/10 text-xs text-[#dae2fd] cursor-pointer"
-          >
-            Exportar .log
-          </button>
-          <button
-            type="button"
-            (click)="clearCurrentLogs()"
-            class="px-2.5 py-1.5 rounded-lg bg-[#171f33] hover:bg-[#93000a]/50 border border-white/10 text-xs text-[#ffb4ab] cursor-pointer"
-          >
-            Limpar
-          </button>
-        </div>
-      </div>
-
-      <!-- Instance Selector Tabs (for single mode) -->
-      @if (viewMode() === 'single') {
-        <div class="flex flex-wrap items-center gap-2">
-          @for (inst of store.instances(); track inst.profile_id) {
-            <button
-              type="button"
-              (click)="selectInstance(inst.profile_id)"
-              class="px-3 py-1.5 rounded-lg border text-xs flex items-center gap-2 cursor-pointer"
-              [class]="
-                store.selectedShellProfileId() === inst.profile_id
-                  ? 'bg-[#222a3d] border-[#38bdf8]/50 text-[#dae2fd] font-semibold'
-                  : 'bg-[#131b2e] border-white/10 text-[#bdc8d1] hover:bg-[#171f33]'
-              "
-            >
-              <span
-                class="w-2 h-2 rounded-full"
-                [class]="
-                  inst.status === 'active'
-                    ? 'bg-[#56e5a9]'
-                    : inst.status === 'error'
-                      ? 'bg-[#ef4444]'
-                      : 'bg-[#87929a]'
-                "
-              ></span>
-              <span>{{ inst.profile_name }} :{{ inst.port }}</span>
-              @if (inst.processing_mode === 'cpu_only') {
-                <span class="font-mono-tabular text-[10px] px-1 rounded bg-[#3131c0]/60 text-[#c0c1ff]">CPU</span>
-              }
-            </button>
-          }
-        </div>
-      }
-
-      <!-- Context / Critical Alerts -->
-      @if (store.unacknowledgedAlerts().length > 0) {
-        <app-alert-banner [alerts]="store.unacknowledgedAlerts()" />
-      }
-
-      <!-- Search & Filter Bar -->
-      <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 bg-[#131b2e] border border-white/10 rounded-xl p-3">
-        <div class="flex flex-wrap items-center gap-2 flex-1">
-          <input
-            type="text"
-            [(ngModel)]="searchText"
-            data-testid="shell-search-input"
-            placeholder="Filtrar saída (ex.: n_ctx, error, slot, AVX)..."
-            class="flex-1 min-w-[220px] px-3 py-1.5 rounded-lg bg-[#060e20] border border-white/10 text-xs text-[#dae2fd] placeholder:text-[#87929a] focus:outline-none focus:border-[#38bdf8]"
-          />
-          <div class="flex flex-wrap items-center gap-1">
-            @for (lvl of levelOptions; track lvl.id) {
+            @for (mode of viewModeOptions; track mode.id) {
               <button
                 type="button"
-                (click)="levelFilter.set(lvl.id)"
-                class="px-2.5 py-1 rounded text-[11px] font-mono-tabular cursor-pointer"
+                [attr.data-testid]="mode.testId"
+                [attr.aria-pressed]="viewMode() === mode.id"
+                (click)="selectViewMode(mode.id)"
+                class="min-h-[36px] px-3 rounded-[var(--lsm-radius-chip)] text-[13px] inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--lsm-primary)]"
                 [class]="
-                  levelFilter() === lvl.id
-                    ? 'bg-[#38bdf8] text-[#00354a] font-semibold'
-                    : 'bg-[#171f33] text-[#bdc8d1] hover:bg-[#222a3d]'
+                  viewMode() === mode.id
+                    ? 'bg-[var(--lsm-surface)] text-[var(--lsm-primary)] font-semibold shadow-xs border border-[var(--lsm-border-control)]'
+                    : 'bg-transparent text-[var(--lsm-ink-secondary)] font-medium border border-transparent hover:text-[var(--lsm-ink-primary)]'
                 "
               >
-                {{ lvl.label }}
+                <lsm-icon [name]="mode.icon" [size]="16" />
+                <span>{{ mode.label }}</span>
               </button>
             }
           </div>
+
+          <lsm-action-button
+            variant="secondary"
+            icon="content_copy"
+            testId="shell-copy-btn"
+            [disabled]="copyableLinesCount() === 0"
+            (pressed)="copyLines()"
+          >
+            Copiar
+          </lsm-action-button>
+
+          <lsm-action-button
+            variant="secondary"
+            icon="download"
+            testId="shell-export-btn"
+            (pressed)="exportLogs()"
+          >
+            Exportar .log
+          </lsm-action-button>
+
+          <lsm-action-button
+            variant="danger"
+            icon="delete_outline"
+            testId="shell-clear-btn"
+            (pressed)="clearCurrentLogs()"
+          >
+            Limpar
+          </lsm-action-button>
+        </div>
+      </header>
+
+      <!-- Abas de instâncias com ponto de status + porta (Modo Individual) -->
+      @if (viewMode() === 'single') {
+        <div
+          role="group"
+          aria-label="Selecionar instância"
+          class="flex flex-wrap items-center gap-2 shrink-0"
+        >
+          @for (inst of orderedInstances(); track inst.profile_id) {
+            @let isSelected = store.selectedShellProfileId() === inst.profile_id;
+            <button
+              type="button"
+              [attr.data-testid]="'shell-tab-' + inst.profile_id"
+              [attr.aria-pressed]="isSelected"
+              (click)="selectInstance(inst.profile_id)"
+              class="min-h-[var(--lsm-control-height)] px-3 rounded-[var(--lsm-radius-control)] border text-[13px] inline-flex items-center gap-2 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--lsm-primary)]"
+              [class]="
+                isSelected
+                  ? 'bg-[var(--lsm-surface)] border-[var(--lsm-primary)] text-[var(--lsm-ink-primary)] font-semibold shadow-xs'
+                  : 'bg-[var(--lsm-surface)] border-[var(--lsm-border-subtle)] text-[var(--lsm-ink-secondary)] hover:bg-[var(--lsm-surface-subtle)] hover:text-[var(--lsm-ink-primary)]'
+              "
+            >
+              <span
+                class="w-2.5 h-2.5 rounded-full shrink-0"
+                [class]="statusDotClass(inst.status)"
+                aria-hidden="true"
+              ></span>
+              <span class="sr-only">{{ statusLabel(inst.status) }}:</span>
+              <span class="truncate max-w-[180px]">{{ inst.profile_name }}</span>
+              <span class="font-mono-tabular text-xs text-[var(--lsm-ink-secondary)]">
+                :{{ inst.port }}
+              </span>
+            </button>
+          }
+        </div>
+      }
+
+      <!-- Alertas críticos / contexto -->
+      @if (store.unacknowledgedAlerts().length > 0) {
+        <app-alert-banner [alerts]="store.unacknowledgedAlerts()" class="shrink-0" />
+      }
+
+      <!-- Barra de filtros em 1 linha -->
+      <section
+        aria-label="Filtros de log"
+        class="rounded-[var(--lsm-radius-card)] bg-[var(--lsm-surface)] border border-[var(--lsm-border-subtle)] shadow-[var(--lsm-shadow-card)] px-3.5 py-2.5 flex flex-wrap xl:flex-nowrap items-center gap-2.5 shrink-0"
+      >
+        <div class="relative flex-1 min-w-[200px]">
+          <span
+            class="absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--lsm-ink-secondary)] pointer-events-none flex items-center"
+            aria-hidden="true"
+          >
+            <lsm-icon name="search" [size]="17" />
+          </span>
+          <input
+            type="text"
+            [ngModel]="searchText()"
+            (ngModelChange)="searchText.set($event)"
+            data-testid="shell-filter-input"
+            aria-label="Filtrar saída do terminal"
+            placeholder="Filtrar saída (ex.: n_ctx, AVISO, slot, AVX)..."
+            class="w-full min-h-[36px] pl-8 pr-3 rounded-[var(--lsm-radius-control)] bg-[var(--lsm-bg)] border border-[var(--lsm-border-control)] text-[13px] text-[var(--lsm-ink-primary)] placeholder:text-[var(--lsm-ink-secondary)] focus:outline-none focus:border-[var(--lsm-primary)]"
+          />
         </div>
 
-        <div class="flex items-center gap-3 text-xs text-[#bdc8d1] font-mono-tabular">
-          <label class="inline-flex items-center gap-1.5 cursor-pointer">
-            <input type="checkbox" [(ngModel)]="showStdout" class="accent-[#38bdf8]" />
-            stdout
+        <!-- Filtro por nível -->
+        <div
+          role="group"
+          aria-label="Filtrar por nível"
+          class="flex items-center gap-1 shrink-0 overflow-x-auto"
+        >
+          @for (lvl of levelOptions; track lvl.id) {
+            <button
+              type="button"
+              [attr.aria-pressed]="levelFilter() === lvl.id"
+              (click)="levelFilter.set(lvl.id)"
+              class="min-h-[34px] px-2.5 rounded-[var(--lsm-radius-chip)] border text-xs font-medium transition-colors cursor-pointer whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--lsm-primary)]"
+              [class]="
+                levelFilter() === lvl.id
+                  ? 'bg-[var(--lsm-primary)] text-[var(--lsm-on-primary)] border-transparent font-semibold'
+                  : 'bg-[var(--lsm-surface-subtle)] text-[var(--lsm-ink-tertiary)] border-[var(--lsm-border-chip)] hover:bg-[var(--lsm-surface-hover)] hover:text-[var(--lsm-ink-primary)]'
+              "
+            >
+              {{ lvl.label }}
+            </button>
+          }
+        </div>
+
+        <!-- Checkboxes stdout, stderr, horário -->
+        <div
+          class="flex items-center gap-3 text-xs font-medium text-[var(--lsm-ink-tertiary)] shrink-0 pl-1"
+        >
+          <label
+            class="inline-flex items-center gap-1.5 cursor-pointer select-none whitespace-nowrap"
+          >
+            <input
+              type="checkbox"
+              [ngModel]="showStdout()"
+              (ngModelChange)="showStdout.set($event)"
+              class="w-4 h-4 accent-[var(--lsm-primary)] cursor-pointer"
+            />
+            <span>stdout</span>
           </label>
-          <label class="inline-flex items-center gap-1.5 cursor-pointer">
-            <input type="checkbox" [(ngModel)]="showStderr" class="accent-[#38bdf8]" />
-            stderr
+          <label
+            class="inline-flex items-center gap-1.5 cursor-pointer select-none whitespace-nowrap"
+          >
+            <input
+              type="checkbox"
+              [ngModel]="showStderr()"
+              (ngModelChange)="showStderr.set($event)"
+              class="w-4 h-4 accent-[var(--lsm-primary)] cursor-pointer"
+            />
+            <span>stderr</span>
           </label>
-          <label class="inline-flex items-center gap-1.5 cursor-pointer">
-            <input type="checkbox" [(ngModel)]="showTimestamps" class="accent-[#38bdf8]" />
-            timestamps
+          <label
+            class="inline-flex items-center gap-1.5 cursor-pointer select-none whitespace-nowrap"
+          >
+            <input
+              type="checkbox"
+              [ngModel]="showTimestamps()"
+              (ngModelChange)="showTimestamps.set($event)"
+              class="w-4 h-4 accent-[var(--lsm-primary)] cursor-pointer"
+            />
+            <span>horário</span>
           </label>
         </div>
-      </div>
+      </section>
 
-      <!-- Terminal Content -->
+      <!-- Área do Terminal -->
       @if (viewMode() === 'split') {
-        <div class="grid grid-cols-1 lg:grid-cols-2 gap-3 flex-1 min-h-[380px]">
-          @for (inst of splitTargets(); track inst.profile_id) {
-            <div class="terminal-canvas rounded-xl flex flex-col overflow-hidden min-h-[320px]">
-              <div class="px-3 py-2 bg-[#131b2e] border-b border-white/10 flex items-center justify-between text-[11px] font-mono-tabular">
-                <span class="text-[#8ed5ff] font-semibold">{{ inst.profile_name }} (:{{ inst.port }})</span>
-                <span class="text-[#87929a]">{{ filteredFor(inst.profile_id).length }} linhas</span>
-              </div>
-              <div class="p-3 overflow-y-auto flex-1 font-mono-tabular text-[11px] leading-relaxed space-y-1">
-                @for (line of filteredFor(inst.profile_id); track line.seq) {
-                  <div class="px-1.5 py-0.5 rounded" [class]="lineRowClass(line)">
-                    @if (showTimestamps()) {
-                      <span class="text-[#87929a] mr-2">[{{ formatTime(line.timestamp_utc) }}]</span>
-                    }
-                    <span class="uppercase mr-2 font-semibold" [class]="levelTagClass(line)">[{{ line.level }}]</span>
-                    <span class="break-all">{{ line.text }}</span>
+        <div data-testid="shell-terminal-output" class="flex-1 min-h-[380px] flex flex-col gap-3">
+          @if (splitTargets().length === 0) {
+            <lsm-empty-state
+              [headingLevel]="2"
+              icon="terminal"
+              title="Nenhuma instância disponível"
+              description="Cadastre ou inicie perfis para comparar a saída em modo Split."
+            />
+          } @else {
+            <div class="grid grid-cols-1 lg:grid-cols-2 gap-3 flex-1 min-h-0">
+              @for (inst of splitTargets(); track inst.profile_id; let idx = $index) {
+                @let splitLines = filteredFor(inst.profile_id);
+                <section
+                  [attr.aria-label]="'Logs de ' + inst.profile_name"
+                  class="rounded-[var(--lsm-radius-card)] bg-[var(--lsm-surface)] border border-[var(--lsm-border-subtle)] shadow-[var(--lsm-shadow-card)] flex flex-col overflow-hidden min-h-[340px]"
+                >
+                  <div
+                    class="px-3.5 py-2 bg-[var(--lsm-surface-subtle)] border-b border-[var(--lsm-border-subtle)] flex items-center justify-between gap-2 text-xs shrink-0"
+                  >
+                    <div class="flex items-center gap-2 min-w-0">
+                      <span
+                        class="w-2.5 h-2.5 rounded-full shrink-0"
+                        [class]="statusDotClass(inst.status)"
+                        aria-hidden="true"
+                      ></span>
+                      <span class="font-semibold text-[var(--lsm-ink-primary)] truncate">
+                        {{ inst.profile_name }}
+                      </span>
+                      <span class="font-mono-tabular text-[var(--lsm-ink-secondary)]">
+                        :{{ inst.port }}
+                      </span>
+                    </div>
+                    <span class="font-mono-tabular text-[var(--lsm-ink-secondary)] shrink-0">
+                      {{ splitLines.length }} {{ splitLines.length === 1 ? 'linha' : 'linhas' }}
+                    </span>
                   </div>
-                } @empty {
-                  <div class="text-[#87929a] italic">Nenhuma saída registrada para esta instância.</div>
-                }
-              </div>
+
+                  <div class="relative flex-1 min-h-[280px] flex flex-col bg-[var(--lsm-surface)]">
+                    <cdk-virtual-scroll-viewport
+                      #splitViewport
+                      [itemSize]="viewportItemSize"
+                      [minBufferPx]="280"
+                      [maxBufferPx]="560"
+                      [attr.data-testid]="
+                        idx === 0 ? 'shell-viewport' : 'shell-viewport-' + inst.profile_id
+                      "
+                      tabindex="0"
+                      role="log"
+                      aria-live="off"
+                      [attr.aria-label]="'Saída de logs de ' + inst.profile_name"
+                      (scroll)="onViewportScroll($event)"
+                      class="flex-1 h-full min-h-[280px] w-full font-mono-tabular text-xs"
+                    >
+                      <div
+                        *cdkVirtualFor="let line of splitLines; trackBy: trackShellLine"
+                        class="h-[28px] px-3 flex items-center gap-2 whitespace-nowrap text-xs leading-[28px]"
+                        [class]="lineRowClass(line)"
+                      >
+                        @if (showTimestamps()) {
+                          <span class="text-[var(--lsm-ink-secondary)] shrink-0">
+                            [{{ formatTime(line.timestamp_utc) }}]
+                          </span>
+                        }
+                        <span
+                          class="uppercase font-semibold shrink-0"
+                          [class]="levelTagClass(line)"
+                        >
+                          [{{ levelBadgeLabel(line) }}]
+                        </span>
+                        <span class="text-inherit" [attr.title]="line.text">{{ line.text }}</span>
+                      </div>
+                    </cdk-virtual-scroll-viewport>
+
+                    @if (splitLines.length === 0) {
+                      <div
+                        class="absolute inset-0 flex items-center justify-center p-6 pointer-events-none"
+                      >
+                        <p class="m-0 text-xs text-[var(--lsm-ink-secondary)] text-center">
+                          Nenhuma saída registrada para {{ inst.profile_name }}.
+                        </p>
+                      </div>
+                    }
+                  </div>
+                </section>
+              }
             </div>
+          }
+
+          @if (isPaused()) {
+            <footer
+              data-testid="shell-paused-footer"
+              class="rounded-[var(--lsm-radius-card)] px-3.5 py-2 bg-[var(--lsm-status-warn-bg)] border border-[var(--lsm-status-warn-border)] flex flex-wrap items-center justify-between gap-2 text-xs shrink-0"
+            >
+              <div class="flex items-center gap-2 text-[var(--lsm-status-warn)] font-medium">
+                <lsm-icon name="pause_circle" [size]="17" />
+                <span class="font-mono-tabular">
+                  Pausado ao rolar · {{ pausedNewLinesCount() }}
+                  {{ pausedNewLinesCount() === 1 ? 'linha nova' : 'linhas novas' }}
+                </span>
+              </div>
+              <lsm-action-button
+                variant="primary"
+                icon="arrow_downward"
+                testId="shell-resume-live"
+                (pressed)="resumeLive()"
+              >
+                Voltar ao vivo
+              </lsm-action-button>
+            </footer>
           }
         </div>
       } @else {
-        <div
+        <section
           data-testid="shell-terminal-output"
-          class="terminal-canvas rounded-xl flex flex-col overflow-hidden flex-1 min-h-[400px]"
+          aria-label="Console de saída dos logs"
+          class="rounded-[var(--lsm-radius-card)] bg-[var(--lsm-surface)] border border-[var(--lsm-border-subtle)] shadow-[var(--lsm-shadow-card)] flex flex-col overflow-hidden flex-1 min-h-[380px]"
         >
-          <div class="px-3 py-2 bg-[#131b2e] border-b border-white/10 flex items-center justify-between text-[11px] font-mono-tabular">
-            <span class="text-[#56e5a9]">
-              {{
-                viewMode() === 'unified'
-                  ? 'multiplex://cluster-stdout-stderr'
-                  : 'pipe://' + store.selectedShellProfileId()
-              }}
+          <!-- Barra superior do terminal -->
+          <div
+            class="px-3.5 py-2 bg-[var(--lsm-surface-subtle)] border-b border-[var(--lsm-border-subtle)] flex flex-wrap items-center justify-between gap-2 text-xs shrink-0"
+          >
+            <div class="flex items-center gap-2.5 min-w-0">
+              <span class="font-mono-tabular font-medium text-[var(--lsm-primary)] truncate">
+                {{
+                  viewMode() === 'unified'
+                    ? 'multiplex://cluster-stdout-stderr'
+                    : 'pipe://' + store.selectedShellProfileId()
+                }}
+              </span>
+              <lsm-status-pill
+                [label]="isPaused() ? 'Pausado' : 'Ao vivo'"
+                [tone]="isPaused() ? 'warn' : 'active'"
+              />
+            </div>
+
+            <span class="font-mono-tabular text-[var(--lsm-ink-secondary)]">
+              {{ activeLines().length }}
+              {{ activeLines().length === 1 ? 'linha exibida' : 'linhas exibidas' }}
             </span>
-            <span class="text-[#87929a]">{{ activeLines().length }} linha(s) exibida(s)</span>
           </div>
-          <div class="p-3 overflow-y-auto flex-1 font-mono-tabular text-[11.5px] leading-relaxed space-y-1">
-            @for (line of activeLines(); track line.profile_id + '-' + line.seq) {
-              <div class="px-2 py-0.5 rounded" [class]="lineRowClass(line)">
+
+          <!-- Lista virtualizada -->
+          <div class="relative flex-1 min-h-[300px] flex flex-col bg-[var(--lsm-surface)]">
+            <cdk-virtual-scroll-viewport
+              #mainViewport
+              [itemSize]="viewportItemSize"
+              [minBufferPx]="280"
+              [maxBufferPx]="560"
+              data-testid="shell-viewport"
+              tabindex="0"
+              role="log"
+              aria-live="off"
+              aria-label="Saída de logs do servidor"
+              (scroll)="onViewportScroll($event)"
+              class="flex-1 h-full min-h-[300px] w-full font-mono-tabular text-xs"
+            >
+              <div
+                *cdkVirtualFor="let line of activeLines(); trackBy: trackShellLine"
+                class="h-[28px] px-3.5 flex items-center gap-2 whitespace-nowrap text-xs leading-[28px]"
+                [class]="lineRowClass(line)"
+              >
                 @if (showTimestamps()) {
-                  <span class="text-[#87929a] mr-2">[{{ formatTime(line.timestamp_utc) }}]</span>
+                  <span class="text-[var(--lsm-ink-secondary)] shrink-0">
+                    [{{ formatTime(line.timestamp_utc) }}]
+                  </span>
                 }
                 @if (viewMode() === 'unified') {
-                  <span class="text-[#c0c1ff] mr-2">[{{ instanceName(line.profile_id) }}]</span>
+                  <span class="text-[var(--lsm-primary)] font-medium shrink-0">
+                    [{{ instanceName(line.profile_id) }}]
+                  </span>
                 }
-                <span class="uppercase mr-2 font-semibold" [class]="levelTagClass(line)">
-                  [{{ line.error_category === 'context_limit_exceeded' ? 'CONTEXT_LIMIT_EXCEEDED' : line.level }}]
+                <span class="uppercase font-semibold shrink-0" [class]="levelTagClass(line)">
+                  [{{ levelBadgeLabel(line) }}]
                 </span>
-                <span class="break-all">{{ line.text }}</span>
+                <span class="text-inherit" [attr.title]="line.text">{{ line.text }}</span>
               </div>
-            } @empty {
-              <div class="text-[#87929a] italic">
-                Aguardando saída do servidor... Inicie uma instância para visualizar stdout/stderr em tempo real.
+            </cdk-virtual-scroll-viewport>
+
+            @if (activeLines().length === 0) {
+              <div class="absolute inset-0 flex items-center justify-center p-6">
+                <div class="max-w-md w-full">
+                  <lsm-empty-state
+                    [headingLevel]="2"
+                    icon="terminal"
+                    title="Nenhuma linha exibida"
+                    description="Aguardando saída do servidor. Inicie uma instância ou ajuste os filtros acima."
+                  />
+                </div>
               </div>
             }
           </div>
-        </div>
+
+          <!-- Rodapé de pausa ao rolar -->
+          @if (isPaused()) {
+            <footer
+              data-testid="shell-paused-footer"
+              class="px-3.5 py-2 bg-[var(--lsm-status-warn-bg)] border-t border-[var(--lsm-status-warn-border)] flex flex-wrap items-center justify-between gap-2 text-xs shrink-0"
+            >
+              <div class="flex items-center gap-2 text-[var(--lsm-status-warn)] font-medium">
+                <lsm-icon name="pause_circle" [size]="17" />
+                <span class="font-mono-tabular">
+                  Pausado ao rolar · {{ pausedNewLinesCount() }}
+                  {{ pausedNewLinesCount() === 1 ? 'linha nova' : 'linhas novas' }}
+                </span>
+              </div>
+              <lsm-action-button
+                variant="primary"
+                icon="arrow_downward"
+                testId="shell-resume-live"
+                (pressed)="resumeLive()"
+              >
+                Voltar ao vivo
+              </lsm-action-button>
+            </footer>
+          }
+        </section>
       }
     </div>
   `,
@@ -252,14 +516,33 @@ export function filterShellLines(
 export class ShellViewComponent implements OnInit {
   readonly store = inject(InstancesStore);
   private readonly api = inject(TauriClientService);
+  private readonly destroyRef = inject(DestroyRef);
 
-  readonly viewMode = signal<ShellViewMode>('single');
-  readonly autoScroll = signal<boolean>(true);
+  private readonly mainViewport = viewChild<CdkVirtualScrollViewport>('mainViewport');
+  private readonly splitViewports = viewChildren<CdkVirtualScrollViewport>('splitViewport');
+
+  /** Inputs opcionais para inicialização controlada (ex.: Storybook). */
+  readonly initialViewMode = input<ShellViewMode>('single');
+  readonly initialPaused = input<boolean>(false);
+  readonly initialPausedNewLines = input<number>(0);
+
+  readonly viewportItemSize = VIEWPORT_ITEM_SIZE_PX;
+
+  readonly viewMode = linkedSignal<ShellViewMode>(() => this.initialViewMode());
+  readonly isPaused = linkedSignal<boolean>(() => this.initialPaused());
+  readonly pausedNewLinesCount = linkedSignal<number>(() => this.initialPausedNewLines());
+
   readonly searchText = signal<string>('');
   readonly levelFilter = signal<LevelFilter>('all');
   readonly showStdout = signal<boolean>(true);
   readonly showStderr = signal<boolean>(true);
   readonly showTimestamps = signal<boolean>(true);
+
+  readonly viewModeOptions: { id: ShellViewMode; label: string; testId: string; icon: string }[] = [
+    { id: 'single', label: 'Individual', testId: 'shell-mode-single', icon: 'web_asset' },
+    { id: 'split', label: 'Split', testId: 'shell-mode-split', icon: 'vertical_split' },
+    { id: 'unified', label: 'Unificada', testId: 'shell-mode-unified', icon: 'view_stream' },
+  ];
 
   readonly levelOptions: { id: LevelFilter; label: string }[] = [
     { id: 'all', label: 'Todos' },
@@ -269,9 +552,16 @@ export class ShellViewComponent implements OnInit {
     { id: 'debug', label: 'Debug' },
   ];
 
+  readonly orderedInstances = computed(() =>
+    typeof this.store.sortedInstances === 'function'
+      ? this.store.sortedInstances()
+      : this.store.instances(),
+  );
+
   readonly splitTargets = computed(() => {
-    const busy = this.store.instances().filter((i) => i.status !== 'stopped');
-    return busy.length > 0 ? busy : this.store.instances().slice(0, 2);
+    const ordered = this.orderedInstances();
+    const busy = ordered.filter((i) => i.status !== 'stopped');
+    return busy.length > 0 ? busy : ordered.slice(0, 2);
   });
 
   readonly activeLines = computed(() => {
@@ -292,13 +582,125 @@ export class ShellViewComponent implements OnInit {
     );
   });
 
+  readonly copyableLinesCount = computed(() => {
+    if (this.viewMode() === 'split') {
+      return this.splitTargets().reduce(
+        (sum, inst) => sum + this.filteredFor(inst.profile_id).length,
+        0,
+      );
+    }
+    return this.activeLines().length;
+  });
+
+  private readonly rawObservedCount = computed(() => {
+    const mode = this.viewMode();
+    const buffers = this.store.shellBuffers();
+    if (mode === 'unified') {
+      return Object.values(buffers).reduce((sum, list) => sum + list.length, 0);
+    }
+    if (mode === 'split') {
+      return this.splitTargets().reduce(
+        (sum, inst) => sum + (buffers[inst.profile_id]?.length ?? 0),
+        0,
+      );
+    }
+    return (buffers[this.store.selectedShellProfileId()] ?? []).length;
+  });
+
+  private lastContextKey = '';
+  private lastRawCount = 0;
+  private scrollRafId: number | null = null;
+  private programmaticScroll = false;
+
+  constructor() {
+    effect(() => {
+      const mode = this.viewMode();
+      const contextKey = mode === 'single' ? `single:${this.store.selectedShellProfileId()}` : mode;
+      const rawCount = this.rawObservedCount();
+      // Rastreia linhas filtradas visíveis para reposicionar o scroll após atualizações
+      const visibleCount =
+        mode === 'split'
+          ? this.splitTargets().reduce(
+              (sum, inst) => sum + this.filteredFor(inst.profile_id).length,
+              0,
+            )
+          : this.activeLines().length;
+
+      if (contextKey !== this.lastContextKey) {
+        this.lastContextKey = contextKey;
+        this.lastRawCount = rawCount;
+        if (!this.isPaused() && visibleCount > 0) {
+          this.scheduleScrollToBottom();
+        }
+        return;
+      }
+
+      const delta = rawCount - this.lastRawCount;
+      this.lastRawCount = rawCount;
+
+      if (this.isPaused()) {
+        if (delta > 0) {
+          this.pausedNewLinesCount.update((count) => count + delta);
+        }
+      } else if (visibleCount > 0) {
+        this.scheduleScrollToBottom();
+      }
+    });
+
+    this.destroyRef.onDestroy(() => {
+      if (this.scrollRafId !== null && typeof globalThis.cancelAnimationFrame === 'function') {
+        globalThis.cancelAnimationFrame(this.scrollRafId);
+        this.scrollRafId = null;
+      }
+    });
+  }
+
   ngOnInit(): void {
     void this.store.loadShellHistory(this.store.selectedShellProfileId());
   }
 
+  selectViewMode(mode: ShellViewMode): void {
+    this.viewMode.set(mode);
+    this.isPaused.set(false);
+    this.pausedNewLinesCount.set(0);
+    this.scheduleScrollToBottom();
+  }
+
   selectInstance(profileId: string): void {
     this.store.selectedShellProfileId.set(profileId);
+    this.isPaused.set(false);
+    this.pausedNewLinesCount.set(0);
     void this.store.loadShellHistory(profileId);
+    this.scheduleScrollToBottom();
+  }
+
+  resumeLive(): void {
+    this.isPaused.set(false);
+    this.pausedNewLinesCount.set(0);
+    this.scheduleScrollToBottom();
+  }
+
+  onViewportScroll(event: Event): void {
+    if (this.programmaticScroll) {
+      return;
+    }
+    const el = event.target as HTMLElement | null;
+    if (!el || el.scrollHeight <= el.clientHeight + 4) {
+      return;
+    }
+    const distFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+    if (distFromBottom > SCROLL_PAUSE_THRESHOLD_PX) {
+      if (!this.isPaused()) {
+        this.isPaused.set(true);
+      }
+    } else if (distFromBottom <= SCROLL_RESUME_THRESHOLD_PX && this.isPaused()) {
+      this.isPaused.set(false);
+      this.pausedNewLinesCount.set(0);
+    }
+  }
+
+  trackShellLine(_index: number, line: ShellLine): string {
+    return `${line.profile_id}-${line.seq}`;
   }
 
   filteredFor(profileId: string): ShellLine[] {
@@ -321,31 +723,69 @@ export class ShellViewComponent implements OnInit {
     return Number.isNaN(d.getTime()) ? iso : d.toLocaleTimeString('pt-BR');
   }
 
-  lineRowClass(line: ShellLine): string {
-    if (line.error_category === 'context_limit_exceeded') {
-      return 'bg-[#93000a]/60 border border-[#ef4444]/60 text-[#ffdad6]';
+  statusDotClass(status: InstanceStatus): string {
+    switch (status) {
+      case 'active':
+        return 'bg-[var(--lsm-status-active)]';
+      case 'starting':
+      case 'restarting':
+        return 'bg-[var(--lsm-status-starting)] ring-2 ring-[var(--lsm-border-control)]';
+      case 'error':
+        return 'bg-[var(--lsm-status-error)]';
+      case 'stopping':
+        return 'bg-[var(--lsm-status-stopping)]';
+      case 'stopped':
+      default:
+        return 'border-2 border-[var(--lsm-status-stopped)] bg-transparent';
     }
-    if (line.level === 'error') {
-      return 'bg-[#93000a]/25 text-[#ffb4ab]';
+  }
+
+  statusLabel(status: InstanceStatus): string {
+    return STATUS_LABELS[status] ?? status;
+  }
+
+  lineRowClass(line: ShellLine): string {
+    if (line.error_category === 'context_limit_exceeded' || line.level === 'error') {
+      return 'bg-[var(--lsm-status-error-bg)] border-l-2 border-[var(--lsm-status-error)] text-[var(--lsm-ink-primary)]';
     }
     if (line.level === 'warn') {
-      return 'bg-[#f59e0b]/10 text-[#fcd34d]';
+      return 'bg-[var(--lsm-status-warn-bg)] border-l-2 border-[var(--lsm-status-warn)] text-[var(--lsm-ink-primary)]';
     }
-    return 'text-[#bdc8d1]';
+    if (line.level === 'debug') {
+      return 'text-[var(--lsm-ink-secondary)] hover:bg-[var(--lsm-surface-subtle)]/70';
+    }
+    return 'text-[var(--lsm-ink-primary)] hover:bg-[var(--lsm-surface-subtle)]/70';
   }
 
   levelTagClass(line: ShellLine): string {
     if (line.error_category === 'context_limit_exceeded' || line.level === 'error') {
-      return 'text-[#ffb4ab]';
+      return 'text-[var(--lsm-status-error)]';
     }
-    if (line.level === 'warn') return 'text-[#f59e0b]';
-    if (line.level === 'debug') return 'text-[#c0c1ff]';
-    return 'text-[#56e5a9]';
+    if (line.level === 'warn') {
+      return 'text-[var(--lsm-status-warn)]';
+    }
+    if (line.level === 'debug') {
+      return 'text-[var(--lsm-primary)]';
+    }
+    return 'text-[var(--lsm-status-active)]';
+  }
+
+  levelBadgeLabel(line: ShellLine): string {
+    if (line.error_category === 'context_limit_exceeded') {
+      return 'ERRO · CONTEXT_LIMIT_EXCEEDED';
+    }
+    return LEVEL_LABELS[line.level] ?? line.level.toUpperCase();
   }
 
   async copyLines(): Promise<void> {
-    const txt = this.activeLines()
-      .map((l) => `[${l.timestamp_utc}] [${l.stream}] [${l.level}] ${l.text}`)
+    const linesToCopy =
+      this.viewMode() === 'split'
+        ? this.splitTargets().flatMap((inst) => this.filteredFor(inst.profile_id))
+        : this.activeLines();
+    if (linesToCopy.length === 0) return;
+
+    const txt = linesToCopy
+      .map((l) => `[${l.timestamp_utc}] [${l.stream}] [${this.levelBadgeLabel(l)}] ${l.text}`)
       .join('\n');
     await navigator.clipboard.writeText(txt);
     this.store.showToast('Conteúdo da shell copiado.');
@@ -369,14 +809,61 @@ export class ShellViewComponent implements OnInit {
   }
 
   async clearCurrentLogs(): Promise<void> {
+    const ids =
+      this.viewMode() === 'unified'
+        ? this.orderedInstances().map((i) => i.profile_id)
+        : [this.store.selectedShellProfileId()];
+
     try {
-      await this.api.clearShellHistory(this.store.selectedShellProfileId());
-      this.store.shellBuffers.update((m) => ({
-        ...m,
-        [this.store.selectedShellProfileId()]: [],
-      }));
+      for (const pid of ids) {
+        await this.api.clearShellHistory(pid);
+        if (typeof this.store.clearShellBuffer === 'function') {
+          this.store.clearShellBuffer(pid);
+        } else {
+          this.store.shellBuffers.update((m) => ({ ...m, [pid]: [] }));
+        }
+      }
+      this.isPaused.set(false);
+      this.pausedNewLinesCount.set(0);
     } catch (err) {
       this.store.handleError(err);
+    }
+  }
+
+  private scheduleScrollToBottom(): void {
+    if (typeof globalThis.requestAnimationFrame !== 'function') {
+      this.scrollToBottomNow();
+      return;
+    }
+    if (this.scrollRafId !== null) {
+      return;
+    }
+    this.scrollRafId = globalThis.requestAnimationFrame(() => {
+      this.scrollRafId = null;
+      this.scrollToBottomNow();
+    });
+  }
+
+  private scrollToBottomNow(): void {
+    this.programmaticScroll = true;
+    try {
+      const mainVp = this.mainViewport();
+      if (mainVp) {
+        mainVp.checkViewportSize();
+        mainVp.scrollTo({ bottom: 0 });
+      }
+      for (const vp of this.splitViewports()) {
+        vp.checkViewportSize();
+        vp.scrollTo({ bottom: 0 });
+      }
+    } finally {
+      if (typeof globalThis.requestAnimationFrame === 'function') {
+        globalThis.requestAnimationFrame(() => {
+          this.programmaticScroll = false;
+        });
+      } else {
+        this.programmaticScroll = false;
+      }
     }
   }
 }

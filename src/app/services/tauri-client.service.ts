@@ -13,9 +13,12 @@ import {
   EraseSlotResult,
   HealthCheckResult,
   InstanceState,
+  MemoryEstimate,
   OrphanInstanceInfo,
+  PortOwnerInfo,
   Profile,
   ProfileInput,
+  ProfileRole,
   ShellLine,
   VramStatusResponse,
 } from '../types/ipc';
@@ -73,6 +76,18 @@ export class TauriClientService {
     return this.invokeCmd<CommandPreview>('preview_profile_command', { profile });
   }
 
+  estimateProfileMemory(profile: ProfileInput): Promise<MemoryEstimate> {
+    return this.invokeCmd<MemoryEstimate>('estimate_profile_memory', { profile });
+  }
+
+  inspectPortOwner(port: number): Promise<PortOwnerInfo | null> {
+    return this.invokeCmd<PortOwnerInfo | null>('inspect_port_owner', { port });
+  }
+
+  suggestNextPort(role: ProfileRole): Promise<number> {
+    return this.invokeCmd<number>('suggest_next_port', { role });
+  }
+
   listInstances(): Promise<InstanceState[]> {
     return this.invokeCmd<InstanceState[]>('list_instances');
   }
@@ -81,8 +96,11 @@ export class TauriClientService {
     return this.invokeCmd<VramStatusResponse>('get_vram_status');
   }
 
-  startInstance(profileId: string): Promise<InstanceState> {
-    return this.invokeCmd<InstanceState>('start_instance', { profileId });
+  startInstance(profileId: string, forceReplacePrincipal?: boolean): Promise<InstanceState> {
+    return this.invokeCmd<InstanceState>('start_instance', {
+      profileId,
+      forceReplacePrincipal,
+    });
   }
 
   stopInstance(profileId: string): Promise<InstanceState> {

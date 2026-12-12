@@ -1,8 +1,10 @@
 use crate::domain::log_classifier::{AppAlert, ShellLine};
-use crate::domain::profile::ProcessingMode;
-use crate::domain::vram::{HostSystemStats, VramSnapshot};
+use crate::domain::profile::{ProcessingMode, ProfileRole};
+use crate::domain::vram::{HostSystemStats, InstanceMemoryUsage, VramSnapshot};
 use crate::infra::health_probe::InstanceTelemetry;
+use crate::infra::port_probe::PortOwnerInfo;
 use serde::{Deserialize, Serialize};
+use std::sync::Arc;
 use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_notification::NotificationExt;
 
@@ -21,8 +23,11 @@ pub enum InstanceStatus {
 pub struct InstanceState {
     pub profile_id: String,
     pub profile_name: String,
+    pub role: ProfileRole,
+    pub slug: String,
     pub processing_mode: ProcessingMode,
     pub port: u16,
+    pub context_size: u32,
     pub status: InstanceStatus,
     pub activated_at_utc: Option<String>,
     pub activated_at_epoch_ms: Option<u64>,
@@ -36,6 +41,10 @@ pub struct InstanceState {
     pub reattached: bool,
     pub auto_restart_paused: bool,
     pub telemetry: Option<InstanceTelemetry>,
+    pub memory_warning: Option<String>,
+    pub external_port_owner: Option<PortOwnerInfo>,
+    pub ram_used_bytes: Option<u64>,
+    pub vram_used_bytes: Option<u64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -53,6 +62,7 @@ pub struct VramUpdatedPayload {
     pub vram: Option<VramSnapshot>,
     pub vram_error: Option<String>,
     pub host_stats: HostSystemStats,
+    pub instance_memory: Vec<InstanceMemoryUsage>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -97,6 +107,21 @@ impl EventSink for TauriEventSink {
 
     fn emit_vram_updated(&self, payload: &VramUpdatedPayload) {
         let _ = self.app.emit("vram:updated", payload);
+        let app = self.app.clone();
+        let vram = payload.vram.clone();
+        let host_stats = payload.host_stats.clone();
+        tauri::async_runtime::spawn(async move {
+            if let Some(mgr) = app.try_state::<Arc<crate::app::instance_manager::InstanceManager>>()
+            {
+                let instances = mgr.list_instances().await;
+                crate::app::tray::sync_tray_menu_with_stats(
+                    &app,
+                    &instances,
+                    vram.as_ref(),
+                    Some(&host_stats),
+                );
+            }
+        });
     }
 
     fn emit_telemetry_updated(&self, payload: &TelemetryUpdatedPayload) {
@@ -125,6 +150,19 @@ impl EventSink for TauriEventSink {
     }
 
     fn refresh_tray(&self) {
-        let _ = self.app.emit("tray:sync-requested", ());
+        let app = self.app.clone();
+        tauri::async_runtime::spawn(async move {
+            if let Some(mgr) = app.try_state::<Arc<crate::app::instance_manager::InstanceManager>>()
+            {
+                let instances = mgr.list_instances().await;
+                let (vram, host_stats) = mgr.cached_memory_summary().await;
+                crate::app::tray::sync_tray_menu_with_stats(
+                    &app,
+                    &instances,
+                    vram.as_ref(),
+                    host_stats.as_ref(),
+                );
+            }
+        });
     }
 }

@@ -81,7 +81,7 @@ pub fn classify_line(
     let now = Utc::now().to_rfc3339();
 
     let error_category = detect_error_category(&lower);
-    let level = infer_level(&lower, stream, error_category);
+    let level = infer_level(&raw, &lower, stream, error_category);
 
     let line = ShellLine {
         seq,
@@ -209,25 +209,69 @@ fn detect_error_category(lower: &str) -> Option<ErrorCategory> {
     None
 }
 
-fn infer_level(lower: &str, stream: ShellStream, category: Option<ErrorCategory>) -> LogLevel {
+fn has_prefix_token(trimmed: &str, token: &str) -> bool {
+    trimmed
+        .strip_prefix(token)
+        .is_some_and(|rest| rest.is_empty() || rest.starts_with(char::is_whitespace))
+}
+
+fn infer_level(
+    raw: &str,
+    lower: &str,
+    stream: ShellStream,
+    category: Option<ErrorCategory>,
+) -> LogLevel {
+    let trimmed = raw.trim_start();
+    let trimmed_lower = lower.trim_start();
+
+    if has_prefix_token(trimmed, "W")
+        || has_prefix_token(trimmed_lower, "warn")
+        || trimmed_lower.starts_with("warn:")
+        || trimmed_lower.starts_with("[warn]")
+        || has_prefix_token(trimmed_lower, "warning")
+        || trimmed_lower.starts_with("warning:")
+    {
+        return LogLevel::Warn;
+    }
+
     if category.is_some()
-        || lower.contains("[error]")
-        || lower.contains("error:")
-        || lower.contains("fatal")
-        || lower.contains("exception")
-        || lower.contains("panic")
+        || has_prefix_token(trimmed, "E")
+        || has_prefix_token(trimmed_lower, "error")
+        || trimmed_lower.starts_with("error:")
+        || trimmed_lower.starts_with("[error]")
     {
         return LogLevel::Error;
     }
-    if lower.contains("[warn]") || lower.contains("warning") {
-        return LogLevel::Warn;
-    }
-    if lower.contains("[debug]") || lower.contains("[kv_cache]") {
+
+    if has_prefix_token(trimmed, "D")
+        || has_prefix_token(trimmed_lower, "debug")
+        || trimmed_lower.starts_with("debug:")
+        || lower.contains("[debug]")
+        || lower.contains("[kv_cache]")
+    {
         return LogLevel::Debug;
     }
-    if stream == ShellStream::Stderr && lower.contains("err") {
+
+    if lower.contains("[warn]")
+        || lower.contains("warning")
+        || lower.contains("control-looking token")
+    {
+        return LogLevel::Warn;
+    }
+
+    if lower.contains("[error]")
+        || lower.contains("error:")
+        || lower.contains(" error ")
+        || lower.ends_with(" error")
+        || lower.contains("fatal")
+        || lower.contains("exception")
+        || lower.contains("panic")
+        || lower.contains("failed")
+        || (stream == ShellStream::Stderr && (lower.contains("err:") || lower.contains("[err]")))
+    {
         return LogLevel::Error;
     }
+
     LogLevel::Info
 }
 
@@ -313,5 +357,142 @@ mod tests {
             3,
         );
         assert_eq!(port_err.error_category, Some(ErrorCategory::PortInUse));
+    }
+
+    #[test]
+    fn llama_cpp_w_and_warn_lines_on_stderr_are_always_warn_never_error() {
+        let warn_samples = [
+            "W load: control-looking token: 128000 '<|begin_of_text|>' was not control-type; this is probably a bug in the model",
+            "W llama_kv_cache_init: overridden parameter value",
+            "W srv: error: non-fatal probe skipped on stderr",
+            "WARN load: kv cache type overridden",
+            "warning: failed to set thread affinity",
+            "[WARN] high memory fragmentation",
+            "load: control-looking token: 151643 '<|endoftext|>' was not control-type",
+        ];
+
+        for (idx, sample) in warn_samples.iter().enumerate() {
+            let (line, alert) = classify_line(
+                "p1",
+                "Default",
+                8080,
+                8192,
+                ShellStream::Stderr,
+                *sample,
+                idx as u64 + 1,
+            );
+            assert_eq!(
+                line.level,
+                LogLevel::Warn,
+                "expected Warn for sample: {sample}"
+            );
+            assert_eq!(
+                line.error_category, None,
+                "unexpected category for: {sample}"
+            );
+            assert!(alert.is_none(), "unexpected alert for: {sample}");
+        }
+    }
+
+    #[test]
+    fn llama_cpp_e_error_and_fatal_lines_are_error() {
+        let (model_fail, model_alert) = classify_line(
+            "p1",
+            "Default",
+            8080,
+            8192,
+            ShellStream::Stderr,
+            "E llama_model_load: failed to load model from C:\\models\\broken.gguf",
+            1,
+        );
+        assert_eq!(model_fail.level, LogLevel::Error);
+        assert_eq!(
+            model_fail.error_category,
+            Some(ErrorCategory::ModelLoadFailed)
+        );
+        assert!(model_alert.is_some());
+
+        let error_samples = [
+            "E srv: unexpected failure during request",
+            "ERROR ggml_cuda: failed to initialize device",
+            "fatal: CUDA driver version is insufficient",
+            "srv: failed to start HTTP listener",
+        ];
+
+        for (idx, sample) in error_samples.iter().enumerate() {
+            let (line, _) = classify_line(
+                "p1",
+                "Default",
+                8080,
+                8192,
+                ShellStream::Stderr,
+                *sample,
+                idx as u64 + 2,
+            );
+            assert_eq!(
+                line.level,
+                LogLevel::Error,
+                "expected Error for sample: {sample}"
+            );
+        }
+    }
+
+    #[test]
+    fn llama_cpp_info_and_debug_lines_on_stderr_are_not_misclassified_as_error() {
+        let info_samples = [
+            "I main: server is listening on http://127.0.0.1:8080",
+            "I load: stderr logging enabled; overridden flags ignored",
+            "llama_model_loader: tensor weights transferred to device",
+        ];
+
+        for (idx, sample) in info_samples.iter().enumerate() {
+            let (line, alert) = classify_line(
+                "p1",
+                "Default",
+                8080,
+                8192,
+                ShellStream::Stderr,
+                *sample,
+                idx as u64 + 1,
+            );
+            assert_eq!(
+                line.level,
+                LogLevel::Info,
+                "expected Info for sample: {sample}"
+            );
+            assert!(alert.is_none());
+        }
+
+        let (debug_line, _) = classify_line(
+            "p1",
+            "Default",
+            8080,
+            8192,
+            ShellStream::Stderr,
+            "D [kv_cache] slot 0 cleared",
+            10,
+        );
+        assert_eq!(debug_line.level, LogLevel::Debug);
+    }
+
+    #[test]
+    fn context_limit_exceeded_token_triggers_error_and_context_alert() {
+        let (line, alert) = classify_line(
+            "p1",
+            "Default",
+            8080,
+            8192,
+            ShellStream::Stderr,
+            "E slot 0: CONTEXT_LIMIT_EXCEEDED: prompt length 10240 exceeds context",
+            1,
+        );
+        assert_eq!(line.level, LogLevel::Error);
+        assert_eq!(
+            line.error_category,
+            Some(ErrorCategory::ContextLimitExceeded)
+        );
+        let alert = alert.expect("must emit context alert");
+        assert_eq!(alert.kind, AlertKind::ContextLimitExceeded);
+        assert_eq!(alert.suggested_context_size, Some(16384));
     }
 }
