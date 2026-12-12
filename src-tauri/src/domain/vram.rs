@@ -17,8 +17,19 @@ pub struct VramSnapshot {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct HostSystemStats {
     pub sys_ram_used_bytes: u64,
+    pub sys_ram_free_bytes: u64,
     pub sys_ram_total_bytes: u64,
     pub cpu_logical_cores: u16,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct InstanceMemoryUsage {
+    pub profile_id: String,
+    pub profile_name: String,
+    pub port: u16,
+    pub pid: Option<u32>,
+    pub vram_bytes: u64,
+    pub ram_bytes: u64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -220,5 +231,29 @@ mod tests {
         )
         .unwrap();
         assert!(cpu_ok.is_none());
+    }
+
+    #[test]
+    fn host_system_stats_and_instance_memory_usage_serialize() {
+        let stats = HostSystemStats {
+            sys_ram_used_bytes: 12 * GIB,
+            sys_ram_free_bytes: 20 * GIB,
+            sys_ram_total_bytes: 32 * GIB,
+            cpu_logical_cores: 16,
+        };
+        let stats_json = serde_json::to_value(&stats).unwrap();
+        assert_eq!(stats_json["sys_ram_free_bytes"], json!(20 * GIB));
+
+        let usage = InstanceMemoryUsage {
+            profile_id: "default".into(),
+            profile_name: "Principal".into(),
+            port: 8080,
+            pid: Some(4242),
+            vram_bytes: 6 * GIB,
+            ram_bytes: 2 * GIB,
+        };
+        let roundtrip: InstanceMemoryUsage =
+            serde_json::from_value(serde_json::to_value(&usage).unwrap()).unwrap();
+        assert_eq!(roundtrip, usage);
     }
 }

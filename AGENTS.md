@@ -7,16 +7,16 @@ Visão geral, stack e scripts: [README.md](README.md). Regras de governança (au
 ## Fluxo de trabalho
 
 - **Spec Kit** (`.specify/`). Não existe `openspec/`.
-- A [constitution](.specify/memory/constitution.md) (v2.2.0) prevalece sobre qualquer outra prática do projeto. Todo `plan.md` precisa de "Constitution Check".
-- `specs/001-llama-server-manager/`: app base (55/55 tasks marcadas).
-- `specs/001-redesign-ui-estetica/`: redesign visual. As duas pastas usam o prefixo `001`.
+- **Versionamento e Docs (Frontend)**: seguir Versionamento Semântico (`MAJOR.MINOR.PATCH`) em `feature/`, `bugfix/`, `hotfix/` e `release`; manter `docs/<versão>/design/` e `docs/<versão>/prd/`.
+- A [constitution](.specify/memory/constitution.md) (**v4.0.0**) prevalece sobre qualquer outra prática do projeto. Todo `plan.md` precisa de "Constitution Check".
+- `specs/001-llama-server-manager/`: app base v1.0.0 (55/55 tasks concluídas).
+- `specs/002-redesign-multi-perfis/`: v2.0.0 — redesign em tema claro único, multi-perfis (`Principal`/`Auxiliar`/`Embedding`), modo `Híbrido MoE`, estimativa VRAM não-bloqueante + guarda RAM, Logs virtualizados e API HTTP local em loopback. Referências em `docs/2.0.0/design/telas-redesign.html` e `docs/2.0.0/prd/redesign-multi-perfis.md`.
+- `specs/003-release-v2.0.0/`: release local v2.0.0 (empacotamento `.msi`, validação e documentação); notas de release em `docs/2.0.0/RELEASE_NOTES.md`.
 
-### Estado do redesign (verificado em 2026-11-30)
+### Estado da branch v2.0.0 (2026-12-11)
 
-- O trabalho está em `worktrees/feature/001-redesign-ui-estetica`, com **alterações sem commit** (código, `.storybook/`, fontes, `ThemeService`, stories). Não remover nem recriar essa worktree.
-- O `tasks.md` do redesign está com 0/55 marcadas, tanto em `master` quanto na worktree. Não usar os checkboxes para medir o progresso.
-- `master` não contém o redesign. Antes de mexer em UI, confirmar com o usuário em qual árvore trabalhar.
-- Branches locais: `master` e `feature/001-redesign-ui-estetica`. Não há `main`, `develop` nem remote. Confirmar a branch base antes de criar worktree ou PR.
+- Worktree ativa: `worktrees/feature/2.0.0-redesign-multi-perfis` (branch `feature/2.0.0-redesign-multi-perfis` criada a partir de `develop`).
+- A worktree anterior `worktrees/feature/001-redesign-ui-estetica` continha o rascunho em tema escuro (descartado na §11 do PRD). Não misturar alterações entre as duas worktrees.
 
 ## Arquitetura
 
@@ -36,8 +36,10 @@ components → InstancesStore → TauriClientService ──invoke──► app/c
 | `app/commands.rs` | Camada fina de `#[tauri::command]`; sincroniza a bandeja após mutações |
 | `app/instance_manager.rs` | Núcleo: CRUD de perfis, start/stop, supervisor, reinício, órfãos |
 | `app/events.rs` | `InstanceState`, payloads e trait `EventSink` |
+| `app/local_api.rs` | Servidor HTTP loopback (`127.0.0.1`) opt-in para automação local |
 | `app/tray.rs` | Menu e tooltip da bandeja |
 | `domain/config.rs` | `AppSettings`, `ApiError`, limites, migração de schema |
+| `domain/memory_estimator.rs` | Parser GGUF e estimativa de VRAM/RAM (não-bloqueante para VRAM, guarda para RAM) |
 | `domain/profile.rs` | `Profile`, validação, flags reservadas, montagem da linha de comando |
 | `domain/vram.rs` | Guarda de VRAM e trait `VramProvider` |
 | `domain/log_classifier.rs` | Classifica linhas do processo e gera alertas |
@@ -125,18 +127,15 @@ Campos de structs usam `snake_case` no JSON. Argumentos de `invoke` usam `camelC
 
 Os testes de ciclo de vida usam o binário `fake_llama_server` (`src-tauri/tests/bin/`), com o modo definido por `--fake-mode` ou `FAKE_LLAMA_MODE`.
 
-## Pendências conhecidas (leitura de código em 2026-11-30, `master`)
+## Pendências conhecidas
 
 Identificadas por análise estática, sem reprodução em execução. Não corrigir sem uma tarefa aprovada.
 
-1. **Bandeja desatualizada:** `refresh_tray()` emite `tray:sync-requested`, mas não há listener no Rust nem no frontend. Transições feitas pelo supervisor (ativação saudável, reinício, falha permanente) não atualizam o menu até outra ação chamar `sync_tray_menu`.
-2. **Job Object:** se `AssignProcessToJobObject` falhar, há apenas um warning. `stop_instance` e `shutdown_all` continuam usando o job, sem fallback por PID, e o processo pode sobreviver.
-3. **Falha no spawn:** se `CreateJobObjectW` falhar depois de o processo iniciar, a função retorna erro sem encerrá-lo.
-4. **Órfãos:** `Terminate` e instâncias reassumidas não têm job; `terminate_pid_force` encerra só o PID, não a árvore (a constitution exige a árvore).
-5. **`vram_blocked`:** o `AlertKind` existe em Rust e TypeScript, mas nenhum ponto do backend o emite.
-6. **Constitution x `master`:** Angular Material, CDK, Storybook, temas claro/escuro e persistência da janela são exigidos, mas estão ausentes em `master` (são o escopo do redesign).
-7. **Acessibilidade:** quase não há atributos `aria-*` nos arquivos de componentes (Princípio VIII).
-8. **README:** a árvore de pastas indica `src/PROJETOS/DESIGN/`, diferente do caminho atual.
+1. **Job Object:** se `AssignProcessToJobObject` falhar, há apenas um warning. `stop_instance` e `shutdown_all` continuam usando o job, sem fallback por PID, e o processo pode sobreviver.
+2. **Falha no spawn:** se `CreateJobObjectW` falhar depois de o processo iniciar, a função retorna erro sem encerrá-lo.
+3. **Órfãos:** `Terminate` e instâncias reassumidas não têm job; `terminate_pid_force` encerra só o PID, não a árvore (a constitution exige a árvore).
+4. **Constitution x v2.0.0:** tema claro único, Angular Material, CDK, Storybook e persistência de estado da janela (`tauri-plugin-window-state`) implementados na v2.0.0 (conforme Constitution v4.0.0).
+5. **Acessibilidade:** quase não há atributos `aria-*` nos arquivos de componentes (Princípio VIII).
 
 ## Graphify
 

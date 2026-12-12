@@ -1,47 +1,193 @@
 @import 'tailwindcss';
 
-@theme {
-  --color-surface: #0b1326;
-  --color-surface-lowest: #060e20;
-  --color-surface-low: #131b2e;
-  --color-surface-container: #171f33;
-  --color-surface-high: #222a3d;
-  --color-surface-highest: #2d3449;
-  --color-surface-bright: #31394d;
-  --color-on-surface: #dae2fd;
-  --color-on-surface-variant: #bdc8d1;
-  --color-outline: #87929a;
-  --color-outline-variant: #3e484f;
-  --color-primary: #8ed5ff;
-  --color-primary-container: #38bdf8;
-  --color-on-primary-container: #00354a;
-  --color-secondary: #c0c1ff;
-  --color-secondary-container: #3131c0;
-  --color-tertiary: #56e5a9;
-  --color-tertiary-container: #30c88f;
-  --color-error: #ffb4ab;
-  --color-error-container: #93000a;
-  --color-warning: #f59e0b;
+/* ------------------------------------------------------------------
+ * Fontes locais bundladas em public/fonts/ (100% offline, sem CDN)
+ * ------------------------------------------------------------------ */
+@font-face {
+  font-family: 'Plus Jakarta Sans';
+  font-style: normal;
+  font-weight: 400 700;
+  font-display: swap;
+  src: url('/fonts/plus-jakarta-sans.woff2') format('woff2');
 }
 
+@font-face {
+  font-family: 'JetBrains Mono';
+  font-style: normal;
+  font-weight: 400 500;
+  font-display: swap;
+  src: url('/fonts/jetbrains-mono.woff2') format('woff2');
+}
+
+@font-face {
+  font-family: 'Material Icons';
+  font-style: normal;
+  font-weight: 400;
+  font-display: block;
+  src: url('/fonts/material-icons.woff2') format('woff2');
+}
+
+.material-icons {
+  font-family: 'Material Icons';
+  font-weight: normal;
+  font-style: normal;
+  font-size: 1.25rem;
+  line-height: 1;
+  letter-spacing: normal;
+  text-transform: none;
+  display: inline-block;
+  white-space: nowrap;
+  word-wrap: normal;
+  direction: ltr;
+  -webkit-font-feature-settings: 'liga';
+  font-feature-settings: 'liga';
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+/* ------------------------------------------------------------------
+ * Design Tokens — Tema Claro Único v2.0.0
+ * Contrato: specs/002-redesign-multi-perfis/contracts/design-tokens.md
+ * ------------------------------------------------------------------ */
 :root {
-  color-scheme: dark;
-  --font-sans: 'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif;
-  --font-mono: 'JetBrains Mono', 'Cascadia Code', 'Consolas', monospace;
+  color-scheme: light;
+
+  /* 1. Superfícies e Bordas */
+  --lsm-bg: #f6f5fb;
+  --lsm-surface: #ffffff;
+  --lsm-surface-subtle: #efecfa;
+  --lsm-surface-hover: #e4e0f6;
+  --lsm-border-subtle: #e9e6f4;
+  --lsm-border-chip: #e6e3f2;
+  --lsm-border-control: #d3cfe6;
+  --lsm-shadow-card: 0 1px 2px rgba(16, 24, 40, 0.04), 0 4px 12px rgba(16, 24, 40, 0.04);
+
+  /* 2. Tipografia e Texto */
+  --lsm-font-sans: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+  --lsm-font-mono: 'JetBrains Mono', ui-monospace, monospace;
+  --lsm-ink-primary: #1a2230;
+  --lsm-ink-secondary: #5b6676;
+  --lsm-ink-tertiary: #3f4a5a;
+  --lsm-ink-muted: #8a94a3;
+
+  /* 3. Marca e Acentos */
+  --lsm-primary: #4b3fc4;
+  --lsm-primary-hover: #3d32a8;
+  --lsm-on-primary: #ffffff;
+  --lsm-accent-ram: #7c4ddb;
+
+  /* 4. Estados Semânticos (WCAG 2.1 AA >= 4.5:1) */
+  --lsm-status-active: #0b7a52;
+  --lsm-status-starting: #4b3fc4;
+  --lsm-status-warn: #8a5200;
+  --lsm-status-warn-bg: #fdf4e3;
+  --lsm-status-warn-border: #f0d9b0;
+  --lsm-status-error: #a31f1f;
+  --lsm-status-error-bg: #fcecec;
+  --lsm-status-error-border: #f2c6c6;
+  --lsm-status-stopped: #8a94a3;
+  --lsm-status-stopping: #5b6676;
+
+  /* 5. Raios e Espaçamentos */
+  --lsm-radius-card: 16px;
+  --lsm-radius-control: 8px;
+  --lsm-radius-chip: 6px;
+  --lsm-control-height: 40px;
+  --lsm-breakpoint-compact: 720px;
+
+  /* Aliases utilitários */
+  --font-sans: var(--lsm-font-sans);
+  --font-mono: var(--lsm-font-mono);
+
+  /* Mapeamento base Angular Material M3 */
+  --mat-sys-primary: var(--lsm-primary);
+  --mat-sys-on-primary: var(--lsm-on-primary);
+  --mat-sys-primary-container: var(--lsm-surface-subtle);
+  --mat-sys-on-primary-container: var(--lsm-primary);
+  --mat-sys-secondary: var(--lsm-accent-ram);
+  --mat-sys-on-secondary: var(--lsm-on-primary);
+  --mat-sys-secondary-container: var(--lsm-surface-subtle);
+  --mat-sys-on-secondary-container: var(--lsm-ink-primary);
+  --mat-sys-tertiary: var(--lsm-status-active);
+  --mat-sys-on-tertiary: var(--lsm-on-primary);
+  --mat-sys-error: var(--lsm-status-error);
+  --mat-sys-on-error: var(--lsm-on-primary);
+  --mat-sys-error-container: var(--lsm-status-error-bg);
+  --mat-sys-on-error-container: var(--lsm-status-error);
+  --mat-sys-surface: var(--lsm-surface);
+  --mat-sys-surface-container-lowest: var(--lsm-surface);
+  --mat-sys-surface-container-low: var(--lsm-bg);
+  --mat-sys-surface-container: var(--lsm-surface-subtle);
+  --mat-sys-surface-container-high: var(--lsm-surface-hover);
+  --mat-sys-surface-container-highest: var(--lsm-surface-hover);
+  --mat-sys-on-surface: var(--lsm-ink-primary);
+  --mat-sys-on-surface-variant: var(--lsm-ink-secondary);
+  --mat-sys-outline: var(--lsm-border-control);
+  --mat-sys-outline-variant: var(--lsm-border-subtle);
+  --mat-sys-background: var(--lsm-bg);
+  --mat-sys-on-background: var(--lsm-ink-primary);
+  --mat-sys-plain-font-family: var(--lsm-font-sans);
+  --mat-sys-brand-font-family: var(--lsm-font-sans);
 }
 
+/* ------------------------------------------------------------------
+ * Integração Tailwind CSS v4 (@theme inline)
+ * ------------------------------------------------------------------ */
+@theme inline {
+  --color-bg: var(--lsm-bg);
+  --color-surface: var(--lsm-surface);
+  --color-surface-subtle: var(--lsm-surface-subtle);
+  --color-surface-hover: var(--lsm-surface-hover);
+  --color-border-subtle: var(--lsm-border-subtle);
+  --color-border-chip: var(--lsm-border-chip);
+  --color-border-control: var(--lsm-border-control);
+
+  --color-ink-primary: var(--lsm-ink-primary);
+  --color-ink-secondary: var(--lsm-ink-secondary);
+  --color-ink-tertiary: var(--lsm-ink-tertiary);
+  --color-ink-muted: var(--lsm-ink-muted);
+
+  --color-primary: var(--lsm-primary);
+  --color-primary-hover: var(--lsm-primary-hover);
+  --color-on-primary: var(--lsm-on-primary);
+  --color-accent-ram: var(--lsm-accent-ram);
+
+  --color-status-active: var(--lsm-status-active);
+  --color-status-starting: var(--lsm-status-starting);
+  --color-status-warn: var(--lsm-status-warn);
+  --color-status-warn-bg: var(--lsm-status-warn-bg);
+  --color-status-warn-border: var(--lsm-status-warn-border);
+  --color-status-error: var(--lsm-status-error);
+  --color-status-error-bg: var(--lsm-status-error-bg);
+  --color-status-error-border: var(--lsm-status-error-border);
+  --color-status-stopped: var(--lsm-status-stopped);
+  --color-status-stopping: var(--lsm-status-stopping);
+
+  --font-sans: var(--lsm-font-sans);
+  --font-mono: var(--lsm-font-mono);
+}
+
+/* ------------------------------------------------------------------
+ * Base
+ * ------------------------------------------------------------------ */
 html,
 body {
   margin: 0;
   padding: 0;
   height: 100%;
-  font-family: var(--font-sans);
-  background-color: #0b1326;
-  color: #dae2fd;
+  font-family: var(--lsm-font-sans);
+  background-color: var(--lsm-bg);
+  color: var(--lsm-ink-primary);
+  -webkit-font-smoothing: antialiased;
+}
+
+::selection {
+  background: color-mix(in srgb, var(--lsm-primary) 18%, transparent);
+  color: var(--lsm-ink-primary);
 }
 
 .font-mono-tabular {
-  font-family: var(--font-mono);
+  font-family: var(--lsm-font-mono);
   font-variant-numeric: tabular-nums;
 }
 
@@ -49,33 +195,105 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
-.glass-panel {
-  background: rgba(19, 27, 46, 0.78);
-  backdrop-filter: blur(18px);
-  border: 1px solid rgba(255, 255, 255, 0.08);
+/* Foco visível consistente (WCAG 2.1 AA) */
+:where(button, a[href], input, select, textarea, [tabindex]):focus-visible {
+  outline: 2px solid var(--lsm-primary);
+  outline-offset: 2px;
 }
 
-.terminal-canvas {
-  background: #090d16;
-  box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.55);
-  border: 1px solid rgba(255, 255, 255, 0.07);
-}
-
-/* Custom thin dark scrollbar */
+/* Scrollbar discreta para tema claro */
 ::-webkit-scrollbar {
-  width: 7px;
-  height: 7px;
+  width: 8px;
+  height: 8px;
 }
 
 ::-webkit-scrollbar-track {
-  background: rgba(6, 14, 32, 0.6);
+  background: var(--lsm-bg);
 }
 
 ::-webkit-scrollbar-thumb {
-  background: rgba(135, 146, 154, 0.35);
+  background: var(--lsm-border-control);
   border-radius: 9999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(56, 189, 248, 0.55);
+  background: var(--lsm-ink-muted);
+}
+
+/* ------------------------------------------------------------------
+ * Angular Material & CDK — Overrides Base em Tema Claro
+ * ------------------------------------------------------------------ */
+.mat-mdc-dialog-container {
+  --mdc-dialog-container-color: var(--lsm-surface);
+  --mdc-dialog-subhead-color: var(--lsm-ink-primary);
+  --mdc-dialog-supporting-text-color: var(--lsm-ink-secondary);
+  --mdc-dialog-container-shape: var(--lsm-radius-card);
+  --mdc-dialog-container-elevation-shadow: var(--lsm-shadow-card);
+}
+
+.mat-mdc-dialog-surface {
+  background-color: var(--lsm-surface);
+  color: var(--lsm-ink-primary);
+  border: 1px solid var(--lsm-border-subtle);
+  border-radius: var(--lsm-radius-card);
+  box-shadow: var(--lsm-shadow-card);
+}
+
+.mat-mdc-menu-panel {
+  --mat-menu-container-color: var(--lsm-surface);
+  --mat-menu-item-label-text-color: var(--lsm-ink-primary);
+  --mat-menu-item-icon-color: var(--lsm-ink-secondary);
+  --mat-menu-item-hover-state-layer-color: var(--lsm-surface-subtle);
+  --mat-menu-container-shape: var(--lsm-radius-control);
+  border: 1px solid var(--lsm-border-subtle);
+  box-shadow: var(--lsm-shadow-card);
+}
+
+.mat-mdc-form-field {
+  --mdc-outlined-text-field-input-text-color: var(--lsm-ink-primary);
+  --mdc-outlined-text-field-label-text-color: var(--lsm-ink-secondary);
+  --mdc-outlined-text-field-outline-color: var(--lsm-border-control);
+  --mdc-outlined-text-field-hover-outline-color: var(--lsm-ink-secondary);
+  --mdc-outlined-text-field-focus-outline-color: var(--lsm-primary);
+  --mdc-outlined-text-field-caret-color: var(--lsm-primary);
+  --mdc-outlined-text-field-container-shape: var(--lsm-radius-control);
+  --mdc-filled-text-field-container-color: var(--lsm-surface-subtle);
+  font-family: var(--lsm-font-sans);
+}
+
+.mat-mdc-button-base {
+  --mdc-filled-button-container-shape: var(--lsm-radius-control);
+  --mdc-outlined-button-container-shape: var(--lsm-radius-control);
+  --mdc-text-button-container-shape: var(--lsm-radius-control);
+  --mdc-filled-button-container-color: var(--lsm-primary);
+  --mdc-filled-button-label-text-color: var(--lsm-on-primary);
+  --mdc-outlined-button-outline-color: var(--lsm-border-control);
+  --mdc-outlined-button-label-text-color: var(--lsm-ink-primary);
+  min-height: var(--lsm-control-height);
+  font-family: var(--lsm-font-sans);
+}
+
+.mat-mdc-tooltip {
+  --mdc-plain-tooltip-container-color: var(--lsm-ink-primary);
+  --mdc-plain-tooltip-supporting-text-color: var(--lsm-on-primary);
+  --mdc-plain-tooltip-container-shape: var(--lsm-radius-chip);
+  font-family: var(--lsm-font-sans);
+}
+
+.cdk-overlay-backdrop.cdk-overlay-dark-backdrop {
+  background: color-mix(in srgb, var(--lsm-ink-primary) 32%, transparent);
+}
+
+/* ------------------------------------------------------------------
+ * Acessibilidade: Movimento Reduzido
+ * ------------------------------------------------------------------ */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
+  }
 }
