@@ -21,7 +21,6 @@ import { ActionButtonComponent } from '../ui/action-button.component';
 import { EmptyStateComponent } from '../ui/empty-state.component';
 import { IconComponent } from '../ui/icon.component';
 import { StatusPillComponent, StatusPillTone } from '../ui/status-pill.component';
-import { AlertBannerComponent } from './alert-banner.component';
 import { GpuStatusBarComponent } from './gpu-status-bar.component';
 
 interface StatusPresentation {
@@ -55,7 +54,6 @@ const MODE_LABELS: Record<ProcessingMode, string> = {
   selector: 'app-instance-panel',
   standalone: true,
   imports: [
-    AlertBannerComponent,
     GpuStatusBarComponent,
     ActionButtonComponent,
     StatusPillComponent,
@@ -96,11 +94,6 @@ const MODE_LABELS: Record<ProcessingMode, string> = {
           </lsm-action-button>
         </div>
       </header>
-
-      <!-- Alertas Críticos -->
-      @if (store.unacknowledgedAlerts().length > 0) {
-        <app-alert-banner [alerts]="store.unacknowledgedAlerts()" />
-      }
 
       <!-- Erro de Ação (ex.: bloqueio de VRAM, porta em uso, arquivo ausente) -->
       @if (store.actionError(); as err) {
@@ -257,7 +250,6 @@ const MODE_LABELS: Record<ProcessingMode, string> = {
                       variant="primary"
                       icon="play_arrow"
                       [testId]="'btn-start-' + inst.profile_id"
-                      [disabled]="inst.status === 'stopped' && !!inst.external_port_owner"
                       (pressed)="store.startInstance(inst.profile_id)"
                     >
                       Ativar
@@ -376,7 +368,8 @@ const MODE_LABELS: Record<ProcessingMode, string> = {
                     <span>
                       Porta :{{ owner.port }} ocupada por processo externo:
                       <strong class="font-semibold">{{ owner.process_name }}</strong>
-                      (PID {{ owner.pid }}).
+                      (PID {{ owner.pid }}). Se já foi encerrado, clique em Ativar para tentar de
+                      novo.
                     </span>
                   </div>
                   <lsm-action-button

@@ -27,7 +27,6 @@ import { ActionButtonComponent } from '../ui/action-button.component';
 import { EmptyStateComponent } from '../ui/empty-state.component';
 import { IconComponent } from '../ui/icon.component';
 import { StatusPillComponent } from '../ui/status-pill.component';
-import { AlertBannerComponent } from './alert-banner.component';
 
 export type ShellViewMode = 'single' | 'split' | 'unified';
 export type LevelFilter = 'all' | LogLevel;
@@ -88,7 +87,6 @@ export function filterShellLines(
     EmptyStateComponent,
     IconComponent,
     StatusPillComponent,
-    AlertBannerComponent,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: {
@@ -240,11 +238,6 @@ export function filterShellLines(
             </lsm-action-button>
           </div>
         }
-      }
-
-      <!-- Alertas críticos / contexto -->
-      @if (store.unacknowledgedAlerts().length > 0) {
-        <app-alert-banner [alerts]="store.unacknowledgedAlerts()" class="shrink-0" />
       }
 
       <!-- Barra de filtros em 1 linha -->

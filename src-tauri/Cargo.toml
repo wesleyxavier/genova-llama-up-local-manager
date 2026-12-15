@@ -1,6 +1,6 @@
 [package]
 name = "llama-server-manager"
-version = "2.0.0"
+version = "2.0.2"
 description = "Gerenciador local para instâncias do llama-server no Windows"
 authors = ["Llama Server Manager"]
 edition = "2021"

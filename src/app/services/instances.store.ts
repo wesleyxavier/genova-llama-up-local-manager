@@ -442,6 +442,21 @@ export class InstancesStore implements OnDestroy {
     );
   }
 
+  /** Dispensa todas as notificações pendentes de uma vez. */
+  async acknowledgeAllAlerts(): Promise<void> {
+    const pending = this.unacknowledgedAlerts().map((a) => a.id);
+    if (pending.length === 0) return;
+    try {
+      await Promise.all(pending.map((id) => this.api.acknowledgeAlert(id)));
+      const done = new Set(pending);
+      this.alerts.update((list) =>
+        list.map((a) => (done.has(a.id) ? { ...a, acknowledged: true } : a)),
+      );
+    } catch (err) {
+      this.handleError(err);
+    }
+  }
+
   async saveProfile(id: string | null, input: ProfileInput): Promise<Profile | null> {
     this.actionError.set(null);
     try {
