@@ -13,10 +13,11 @@ Visão geral, stack e scripts: [README.md](README.md). Regras de governança (au
 - `specs/002-redesign-multi-perfis/`: v2.0.0 — redesign em tema claro único, multi-perfis (`Principal`/`Auxiliar`/`Embedding`), modo `Híbrido MoE`, estimativa VRAM não-bloqueante + guarda RAM, Logs virtualizados e API HTTP local em loopback. Referências em `docs/2.0.0/design/telas-redesign.html` e `docs/2.0.0/prd/redesign-multi-perfis.md`.
 - `specs/003-release-v2.0.0/`: release local v2.0.0 (empacotamento `.msi`, validação e documentação); notas de release em `docs/2.0.0/RELEASE_NOTES.md`.
 
-### Estado da branch v2.0.0 (2026-12-11)
+### Estado atual (2026-12-15)
 
-- Worktree ativa: `worktrees/feature/2.0.0-redesign-multi-perfis` (branch `feature/2.0.0-redesign-multi-perfis` criada a partir de `develop`).
-- A worktree anterior `worktrees/feature/001-redesign-ui-estetica` continha o rascunho em tema escuro (descartado na §11 do PRD). Não misturar alterações entre as duas worktrees.
+- Versão atual: **2.0.2**. Branches de base: `develop` e `master`. Nenhuma worktree ativa.
+- O rascunho antigo em tema escuro (`001-redesign-ui-estetica`, descartado na §11 do PRD) foi excluído.
+- Storybook e Angular Material foram removidos do projeto. As menções em `specs/001` a `003` são históricas.
 
 ## Arquitetura
 
@@ -58,7 +59,9 @@ components → InstancesStore → TauriClientService ──invoke──► app/c
 - `TauriClientService` é o ponto de acesso às APIs do Tauri. Alguns componentes também o injetam diretamente.
 - `types/ipc.ts` espelha manualmente os tipos serializados do Rust.
 - `profile-editor-modal.component.ts` é o editor embutido na tela de perfis (`data-testid="profile-editor"`).
-- Tokens atuais em `src/styles.css` (`@theme`); muitos templates ainda usam cores hexadecimais literais. Em `master` existe apenas o tema escuro.
+- Tokens atuais em `src/styles.css` (`@theme`); muitos templates ainda usam cores hexadecimais literais. O app tem tema claro único.
+- Alertas aparecem no sino da barra superior (`notifications-menu.component.ts`), não em banners.
+- Manter `inlineCritical: false` em `angular.json`: um `<style>` inline faz o Tauri injetar nonce no CSP, o que bloqueia o CSS de runtime (CDK) só no app empacotado. Validar mudanças de CSS/CSP no build de release, pois o `tauri dev` não reproduz.
 
 ### Contrato IPC
 
