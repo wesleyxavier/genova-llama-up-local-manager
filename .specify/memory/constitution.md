@@ -22,7 +22,7 @@ SYNC IMPACT REPORT
     tema escuro descartado
   - IX. Especulação (MTP / Ngram) e Multimodal (mmproj): campos opcionais podem ficar vazios sem emitir
     flag (--parallel, --fit, --temp, --top-p, --top-k, --no-reasoning-preserve, --seed)
-  - Restrições Técnicas e Fluxo de Desenvolvimento: SemVer + docs/<versão>/{design,prd}, Storybook no tema claro
+  - Restrições Técnicas e Fluxo de Desenvolvimento: SemVer + docs/<versão>/{design,prd}
 - TODOs adiados: nenhum
 -->
 
@@ -216,7 +216,7 @@ shell e mantêm a superfície de segurança auditável.
   `#8A5200`, vermelho para erro/destrutivo `#A31F1F`). O tema escuro anterior foi descartado.
 - Todos os estilos MUST consumir tokens CSS centralizados (`--lsm-*`); cores hexadecimais literais
   em templates de componentes MUST ser eliminadas.
-- A UI MUST usar **Angular Material + CDK** (incluindo virtual scroll para logs e dialogs/menus
+- A UI MUST usar **Angular CDK + Tailwind CSS** (incluindo virtual scroll para logs e dialogs/menus
   acessíveis) com estilização customizada fiel ao design system do app.
 - A navegação MUST usar **menu superior integrado à barra de título própria** (marca, 4 abas:
   Instâncias, Perfis, Logs com badge LIVE, Configurações; status `DAEMON ATIVO`/`PRONTO`; chip de
@@ -260,9 +260,7 @@ fidelidade total aos comandos validados.
 - **Desktop**: Tauri 2.x, alvo Windows 10/11 x64.
 - **Backend**: Rust (stable), com `cargo fmt` e `cargo clippy -- -D warnings` obrigatórios.
 - **Frontend**: Angular 22 + TypeScript (`strict: true`, standalone components + Signals),
-  Angular Material + CDK com tema claro customizado via tokens `--lsm-*`.
-- **Catálogo de componentes**: Storybook para desenvolvimento e verificação visual dos componentes
-  no tema claro.
+  Angular CDK + Tailwind CSS com tema claro customizado via tokens `--lsm-*`.
 - **Fontes e ícones**: `Plus Jakarta Sans`, `JetBrains Mono` e ícones locais (100% offline).
 - **Leitura de hardware**: NVML local para GPU dedicada índice 0 (referência RTX 3060 12 GB) e API
   do sistema para RAM e detecção de dono de porta, atrás de traits injetáveis.
@@ -290,7 +288,7 @@ fidelidade total aos comandos validados.
   - testes de integração do ciclo de vida e reinício de processos (`fake_llama_server`) passando;
   - testes unitários da estimativa de VRAM (não-bloqueante com tolerância e falha NVML), guarda de
     RAM, dono de porta, migração de schema, API local e classificação de logs passando;
-  - verificação visual no Storybook (tema claro) e verificação manual de ausência de processos
+  - verificação manual de ausência de processos
     órfãos ao sair do app.
 - Mudanças que afetem formato de perfis/configuração MUST incrementar `CURRENT_SCHEMA_VERSION` e
   incluir migração + teste de migração.

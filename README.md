@@ -10,18 +10,17 @@ Uma aplicação desktop que envolve servidores `llama-server` (llama.cpp), permi
 
 - **Multi-perfis por papel**: organização e execução de instâncias nos papéis `Principal`, `Auxiliar` e `Embedding`.
 - **Modo `Híbrido MoE`**: suporte a execução híbrida para modelos Mixture-of-Experts, além dos modos dedicados de GPU e Somente CPU.
-- **Tema claro único**: interface visual redesenhada em tema claro consistente com Angular Material e Tailwind CSS.
+- **Tema claro único**: interface visual redesenhada em tema claro consistente com Tailwind CSS.
 - **API local opt-in**: servidor HTTP local opcional em `127.0.0.1:11440` (desabilitado por padrão, ativado explicitamente pelo usuário).
 
 ## Stack
 
 | Camada | Tecnologia | Versão |
 | ------ | ---------- | ------ |
-| Frontend | Angular + Angular Material/CDK | 22 |
+| Frontend | Angular + CDK | 22 |
 | Build / Empacotamento | Tauri | 2 |
 | Linguagem | TypeScript | ~6.0 |
 | Estilização | Tailwind CSS | 4 |
-| Catálogo de UI | Storybook | 10 |
 | Testes unitários | Vitest | 5 |
 | E2E | WebdriverIO + Tauri service | 9 |
 | Lint | ESLint (flat config) | 9 |
@@ -34,7 +33,6 @@ src/PROJETOS/LLamaManager/
 ├── .angular/         # Cache do Angular CLI
 ├── .github/          # CI / workflows
 ├── .specify/         # Especificações Speckit
-├── .storybook/       # Configuração do Storybook
 ├── dist/             # Build de saída (ignorado pelo git)
 ├── docs/             # Documentação do projeto
 │   └── 2.0.0/
@@ -67,7 +65,6 @@ src/PROJETOS/LLamaManager/
 ├── tsconfig.app.json
 ├── tsconfig.json
 ├── tsconfig.spec.json
-├── vitest.storybook.config.mts
 └── README.md         # Este arquivo
 ```
 
@@ -79,9 +76,6 @@ src/PROJETOS/LLamaManager/
 | `npm run build` | Gera build de produção Angular (`ng build`) |
 | `npm run watch` | Build em modo watch (desenvolvimento) |
 | `npm run test` | Roda testes unitários (Vitest via Angular) |
-| `npm run test:stories` | Roda testes de stories (Vitest + Storybook) |
-| `npm run storybook` | Inicia o servidor Storybook na porta 6006 |
-| `npm run storybook:build` | Gera build estático do Storybook (`storybook-static/`) |
 | `npm run typecheck` | Verificação de tipos TypeScript (`tsc --noEmit`) |
 | `npm run lint` | Lint do código-fonte e E2E (ESLint) |
 | `npm run tauri` | CLI do Tauri |
@@ -95,9 +89,6 @@ npm install
 
 # Rodar em desenvolvimento (apenas frontend Angular)
 npm start
-
-# Rodar Storybook em desenvolvimento
-npm run storybook
 
 # Build de produção do frontend
 npm run build
