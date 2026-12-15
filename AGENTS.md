@@ -134,7 +134,7 @@ Identificadas por análise estática, sem reprodução em execução. Não corri
 1. **Job Object:** se `AssignProcessToJobObject` falhar, há apenas um warning. `stop_instance` e `shutdown_all` continuam usando o job, sem fallback por PID, e o processo pode sobreviver.
 2. **Falha no spawn:** se `CreateJobObjectW` falhar depois de o processo iniciar, a função retorna erro sem encerrá-lo.
 3. **Órfãos:** `Terminate` e instâncias reassumidas não têm job; `terminate_pid_force` encerra só o PID, não a árvore (a constitution exige a árvore).
-4. **Constitution x v2.0.0:** tema claro único, Angular Material, CDK, Storybook e persistência de estado da janela (`tauri-plugin-window-state`) implementados na v2.0.0 (conforme Constitution v4.0.0).
+4. **Constitution x v2.0.0:** tema claro único, CDK e persistência de estado da janela (`tauri-plugin-window-state`) implementados na v2.0.0 (conforme Constitution v4.0.0).
 5. **Acessibilidade:** quase não há atributos `aria-*` nos arquivos de componentes (Princípio VIII).
 
 ## Graphify

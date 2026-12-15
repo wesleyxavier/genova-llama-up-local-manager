@@ -98,36 +98,6 @@
   /* Aliases utilitários */
   --font-sans: var(--lsm-font-sans);
   --font-mono: var(--lsm-font-mono);
-
-  /* Mapeamento base Angular Material M3 */
-  --mat-sys-primary: var(--lsm-primary);
-  --mat-sys-on-primary: var(--lsm-on-primary);
-  --mat-sys-primary-container: var(--lsm-surface-subtle);
-  --mat-sys-on-primary-container: var(--lsm-primary);
-  --mat-sys-secondary: var(--lsm-accent-ram);
-  --mat-sys-on-secondary: var(--lsm-on-primary);
-  --mat-sys-secondary-container: var(--lsm-surface-subtle);
-  --mat-sys-on-secondary-container: var(--lsm-ink-primary);
-  --mat-sys-tertiary: var(--lsm-status-active);
-  --mat-sys-on-tertiary: var(--lsm-on-primary);
-  --mat-sys-error: var(--lsm-status-error);
-  --mat-sys-on-error: var(--lsm-on-primary);
-  --mat-sys-error-container: var(--lsm-status-error-bg);
-  --mat-sys-on-error-container: var(--lsm-status-error);
-  --mat-sys-surface: var(--lsm-surface);
-  --mat-sys-surface-container-lowest: var(--lsm-surface);
-  --mat-sys-surface-container-low: var(--lsm-bg);
-  --mat-sys-surface-container: var(--lsm-surface-subtle);
-  --mat-sys-surface-container-high: var(--lsm-surface-hover);
-  --mat-sys-surface-container-highest: var(--lsm-surface-hover);
-  --mat-sys-on-surface: var(--lsm-ink-primary);
-  --mat-sys-on-surface-variant: var(--lsm-ink-secondary);
-  --mat-sys-outline: var(--lsm-border-control);
-  --mat-sys-outline-variant: var(--lsm-border-subtle);
-  --mat-sys-background: var(--lsm-bg);
-  --mat-sys-on-background: var(--lsm-ink-primary);
-  --mat-sys-plain-font-family: var(--lsm-font-sans);
-  --mat-sys-brand-font-family: var(--lsm-font-sans);
 }
 
 /* ------------------------------------------------------------------
@@ -221,65 +191,8 @@ body {
 }
 
 /* ------------------------------------------------------------------
- * Angular Material & CDK — Overrides Base em Tema Claro
+ * CDK Overlay
  * ------------------------------------------------------------------ */
-.mat-mdc-dialog-container {
-  --mdc-dialog-container-color: var(--lsm-surface);
-  --mdc-dialog-subhead-color: var(--lsm-ink-primary);
-  --mdc-dialog-supporting-text-color: var(--lsm-ink-secondary);
-  --mdc-dialog-container-shape: var(--lsm-radius-card);
-  --mdc-dialog-container-elevation-shadow: var(--lsm-shadow-card);
-}
-
-.mat-mdc-dialog-surface {
-  background-color: var(--lsm-surface);
-  color: var(--lsm-ink-primary);
-  border: 1px solid var(--lsm-border-subtle);
-  border-radius: var(--lsm-radius-card);
-  box-shadow: var(--lsm-shadow-card);
-}
-
-.mat-mdc-menu-panel {
-  --mat-menu-container-color: var(--lsm-surface);
-  --mat-menu-item-label-text-color: var(--lsm-ink-primary);
-  --mat-menu-item-icon-color: var(--lsm-ink-secondary);
-  --mat-menu-item-hover-state-layer-color: var(--lsm-surface-subtle);
-  --mat-menu-container-shape: var(--lsm-radius-control);
-  border: 1px solid var(--lsm-border-subtle);
-  box-shadow: var(--lsm-shadow-card);
-}
-
-.mat-mdc-form-field {
-  --mdc-outlined-text-field-input-text-color: var(--lsm-ink-primary);
-  --mdc-outlined-text-field-label-text-color: var(--lsm-ink-secondary);
-  --mdc-outlined-text-field-outline-color: var(--lsm-border-control);
-  --mdc-outlined-text-field-hover-outline-color: var(--lsm-ink-secondary);
-  --mdc-outlined-text-field-focus-outline-color: var(--lsm-primary);
-  --mdc-outlined-text-field-caret-color: var(--lsm-primary);
-  --mdc-outlined-text-field-container-shape: var(--lsm-radius-control);
-  --mdc-filled-text-field-container-color: var(--lsm-surface-subtle);
-  font-family: var(--lsm-font-sans);
-}
-
-.mat-mdc-button-base {
-  --mdc-filled-button-container-shape: var(--lsm-radius-control);
-  --mdc-outlined-button-container-shape: var(--lsm-radius-control);
-  --mdc-text-button-container-shape: var(--lsm-radius-control);
-  --mdc-filled-button-container-color: var(--lsm-primary);
-  --mdc-filled-button-label-text-color: var(--lsm-on-primary);
-  --mdc-outlined-button-outline-color: var(--lsm-border-control);
-  --mdc-outlined-button-label-text-color: var(--lsm-ink-primary);
-  min-height: var(--lsm-control-height);
-  font-family: var(--lsm-font-sans);
-}
-
-.mat-mdc-tooltip {
-  --mdc-plain-tooltip-container-color: var(--lsm-ink-primary);
-  --mdc-plain-tooltip-supporting-text-color: var(--lsm-on-primary);
-  --mdc-plain-tooltip-container-shape: var(--lsm-radius-chip);
-  font-family: var(--lsm-font-sans);
-}
-
 .cdk-overlay-backdrop.cdk-overlay-dark-backdrop {
   background: color-mix(in srgb, var(--lsm-ink-primary) 32%, transparent);
 }

@@ -9,6 +9,7 @@ import {
   computed,
   DestroyRef,
   effect,
+  ElementRef,
   inject,
   input,
   linkedSignal,
@@ -19,6 +20,7 @@ import {
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { InstancesStore } from '../services/instances.store';
+import { parseShellLog } from '../services/shell-log-parser';
 import { TauriClientService } from '../services/tauri-client.service';
 import { InstanceStatus, LogLevel, ShellLine } from '../types/ipc';
 import { ActionButtonComponent } from '../ui/action-button.component';
@@ -144,6 +146,24 @@ export function filterShellLines(
             Copiar
           </lsm-action-button>
 
+          <input
+            #importInput
+            type="file"
+            accept=".log,.txt,text/plain"
+            class="hidden"
+            data-testid="shell-import-input"
+            aria-label="Selecionar arquivo de log para importar"
+            (change)="onImportFile($event)"
+          />
+          <lsm-action-button
+            variant="secondary"
+            icon="upload_file"
+            testId="shell-import-btn"
+            (pressed)="openImportPicker()"
+          >
+            Importar .log
+          </lsm-action-button>
+
           <lsm-action-button
             variant="secondary"
             icon="download"
@@ -198,6 +218,28 @@ export function filterShellLines(
             </button>
           }
         </div>
+      }
+
+      <!-- Log importado de arquivo (somente leitura, no modo Individual) -->
+      @if (importedLog(); as imp) {
+        @if (viewMode() === 'single') {
+          <div
+            data-testid="shell-import-banner"
+            class="rounded-[var(--lsm-radius-card)] px-3.5 py-2 bg-[var(--lsm-surface-subtle)] border border-[var(--lsm-border-subtle)] flex flex-wrap items-center justify-between gap-2 text-xs shrink-0"
+          >
+            <span class="font-mono-tabular text-[var(--lsm-ink-primary)] truncate">
+              Exibindo arquivo importado: {{ imp.name }} · {{ imp.lines.length }} linhas
+            </span>
+            <lsm-action-button
+              variant="secondary"
+              icon="close"
+              testId="shell-import-close"
+              (pressed)="closeImport()"
+            >
+              Fechar importação
+            </lsm-action-button>
+          </div>
+        }
       }
 
       <!-- Alertas críticos / contexto -->
@@ -330,7 +372,7 @@ export function filterShellLines(
                     </span>
                   </div>
 
-                  <div class="relative flex-1 min-h-[280px] flex flex-col bg-[var(--lsm-surface)]">
+                  <div class="relative flex-1 min-h-[280px] bg-[var(--lsm-surface)]">
                     <cdk-virtual-scroll-viewport
                       #splitViewport
                       [itemSize]="viewportItemSize"
@@ -344,7 +386,8 @@ export function filterShellLines(
                       aria-live="off"
                       [attr.aria-label]="'Saída de logs de ' + inst.profile_name"
                       (scroll)="onViewportScroll($event)"
-                      class="flex-1 h-full min-h-[280px] w-full font-mono-tabular text-xs"
+                      style="position: absolute; inset: 0"
+                      class="font-mono-tabular text-xs"
                     >
                       <div
                         *cdkVirtualFor="let line of splitLines; trackBy: trackShellLine"
@@ -423,7 +466,13 @@ export function filterShellLines(
                 }}
               </span>
               <lsm-status-pill
-                [label]="isPaused() ? 'Pausado' : 'Ao vivo'"
+                [label]="
+                  importedLog() && viewMode() === 'single'
+                    ? 'Importado'
+                    : isPaused()
+                      ? 'Pausado'
+                      : 'Ao vivo'
+                "
                 [tone]="isPaused() ? 'warn' : 'active'"
               />
             </div>
@@ -435,7 +484,7 @@ export function filterShellLines(
           </div>
 
           <!-- Lista virtualizada -->
-          <div class="relative flex-1 min-h-[300px] flex flex-col bg-[var(--lsm-surface)]">
+          <div class="relative flex-1 min-h-[300px] bg-[var(--lsm-surface)]">
             <cdk-virtual-scroll-viewport
               #mainViewport
               [itemSize]="viewportItemSize"
@@ -447,7 +496,8 @@ export function filterShellLines(
               aria-live="off"
               aria-label="Saída de logs do servidor"
               (scroll)="onViewportScroll($event)"
-              class="flex-1 h-full min-h-[300px] w-full font-mono-tabular text-xs"
+              style="position: absolute; inset: 0"
+              class="font-mono-tabular text-xs"
             >
               <div
                 *cdkVirtualFor="let line of activeLines(); trackBy: trackShellLine"
@@ -521,7 +571,7 @@ export class ShellViewComponent implements OnInit {
   private readonly mainViewport = viewChild<CdkVirtualScrollViewport>('mainViewport');
   private readonly splitViewports = viewChildren<CdkVirtualScrollViewport>('splitViewport');
 
-  /** Inputs opcionais para inicialização controlada (ex.: Storybook). */
+  /** Inputs opcionais para inicialização controlada. */
   readonly initialViewMode = input<ShellViewMode>('single');
   readonly initialPaused = input<boolean>(false);
   readonly initialPausedNewLines = input<number>(0);
@@ -564,14 +614,22 @@ export class ShellViewComponent implements OnInit {
     return busy.length > 0 ? busy : ordered.slice(0, 2);
   });
 
+  /** Log carregado de arquivo; quando definido, substitui o buffer ao vivo no modo Individual. */
+  readonly importedLog = signal<{ name: string; lines: ShellLine[] } | null>(null);
+
+  private readonly importInput = viewChild<ElementRef<HTMLInputElement>>('importInput');
+
   readonly activeLines = computed(() => {
     const buffers = this.store.shellBuffers();
+    const imported = this.importedLog();
     const raw =
       this.viewMode() === 'unified'
         ? Object.values(buffers)
             .flat()
             .sort((a, b) => a.timestamp_utc.localeCompare(b.timestamp_utc))
-        : (buffers[this.store.selectedShellProfileId()] ?? []);
+        : this.viewMode() === 'single' && imported
+          ? imported.lines
+          : (buffers[this.store.selectedShellProfileId()] ?? []);
 
     return filterShellLines(
       raw,
@@ -671,6 +729,37 @@ export class ShellViewComponent implements OnInit {
     this.isPaused.set(false);
     this.pausedNewLinesCount.set(0);
     void this.store.loadShellHistory(profileId);
+    this.scheduleScrollToBottom();
+  }
+
+  openImportPicker(): void {
+    this.importInput()?.nativeElement.click();
+  }
+
+  async onImportFile(event: Event): Promise<void> {
+    const input = event.target as HTMLInputElement;
+    const file = input.files?.[0];
+    if (!file) return;
+    try {
+      const content = await file.text();
+      const lines = parseShellLog(content, this.store.selectedShellProfileId());
+      this.importedLog.set({ name: file.name, lines });
+      this.viewMode.set('single');
+      this.isPaused.set(false);
+      this.pausedNewLinesCount.set(0);
+      this.scheduleScrollToBottom();
+      this.store.showToast(`Log importado: ${lines.length} linhas.`);
+    } catch (err) {
+      this.store.handleError(err);
+    } finally {
+      input.value = '';
+    }
+  }
+
+  closeImport(): void {
+    this.importedLog.set(null);
+    this.isPaused.set(false);
+    this.pausedNewLinesCount.set(0);
     this.scheduleScrollToBottom();
   }
 

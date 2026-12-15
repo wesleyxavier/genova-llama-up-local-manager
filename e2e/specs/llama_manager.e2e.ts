@@ -231,6 +231,24 @@ describe('Llama Server Manager Desktop E2E', () => {
       { timeout: 5000 },
     );
 
+    // O viewport virtualizado precisa ser um contêiner de rolagem com altura definida,
+    // preenchendo toda a área do terminal (regressão: logs sem scroll).
+    const layout = await browser.execute(() => {
+      const vp = document.querySelector('[data-testid="shell-viewport"]') as HTMLElement | null;
+      const parent = vp?.parentElement as HTMLElement | null;
+      if (!vp || !parent) return null;
+      const cs = getComputedStyle(vp);
+      return {
+        overflowY: cs.overflowY,
+        clientHeight: vp.clientHeight,
+        parentHeight: parent.clientHeight,
+      };
+    });
+    assert.ok(layout, 'shell-viewport não encontrado');
+    assert.match(layout.overflowY, /auto|scroll/);
+    assert.ok(layout.clientHeight >= 280, `viewport sem altura útil: ${layout.clientHeight}px`);
+    assert.equal(layout.clientHeight, layout.parentHeight);
+
     // Return to instances and stop cleanly
     await $('[data-testid="nav-instances"]').click();
     const stopBtn = await $(`[data-testid="btn-stop-${createdProfileId}"]`);

@@ -267,7 +267,7 @@ function formatModeLabel(mode: ProcessingMode): string {
 export class GpuStatusBarComponent {
   private readonly store = inject(InstancesStore, { optional: true });
 
-  /** Override opcional para Storybook e testes isolados; quando omitido, lê `InstancesStore`. */
+  /** Override opcional para testes isolados; quando omitido, lê `InstancesStore`. */
   readonly vramStatus = input<VramStatusResponse | null | undefined>(undefined);
   readonly instances = input<readonly InstanceState[] | undefined>(undefined);
   readonly settings = input<AppSettings | null | undefined>(undefined);
