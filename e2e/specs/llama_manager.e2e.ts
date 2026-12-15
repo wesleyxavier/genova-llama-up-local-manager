@@ -214,11 +214,15 @@ describe('Llama Server Manager Desktop E2E', () => {
     assert.equal(resp.status, 400);
 
     // Verify priority context alert appears in UI
-    const alertBanner = await $('[data-testid="alert-banner"]');
+    const bell = await $('[data-testid="btn-notifications"]');
+    await bell.waitForDisplayed({ timeout: 5000 });
+    await $('[data-testid="notifications-badge"]').waitForDisplayed({ timeout: 5000 });
+    await bell.click();
+    const alertBanner = await $('[data-testid="alert-item"]');
     await alertBanner.waitForDisplayed({ timeout: 5000 });
     assert.match(await alertBanner.getText(), /Estouro de Contexto/i);
 
-    // Click "Ver Shell" inside the alert banner to jump directly to the affected instance's shell
+    // Click "Ver Shell" inside the notification to jump directly to the affected instance's shell
     const verShellBtn = await alertBanner.$('button=Ver Shell');
     await verShellBtn.click();
 
@@ -240,14 +244,14 @@ describe('Llama Server Manager Desktop E2E', () => {
       const cs = getComputedStyle(vp);
       return {
         overflowY: cs.overflowY,
-        clientHeight: vp.clientHeight,
+        height: vp.offsetHeight,
         parentHeight: parent.clientHeight,
       };
     });
     assert.ok(layout, 'shell-viewport não encontrado');
     assert.match(layout.overflowY, /auto|scroll/);
-    assert.ok(layout.clientHeight >= 280, `viewport sem altura útil: ${layout.clientHeight}px`);
-    assert.equal(layout.clientHeight, layout.parentHeight);
+    assert.ok(layout.height >= 280, `viewport sem altura útil: ${layout.height}px`);
+    assert.equal(layout.height, layout.parentHeight);
 
     // Return to instances and stop cleanly
     await $('[data-testid="nav-instances"]').click();

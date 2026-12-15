@@ -13,6 +13,7 @@ import {
 import { InstancesStore, NavTab } from '../services/instances.store';
 import { TauriClientService } from '../services/tauri-client.service';
 import { IconComponent } from '../ui/icon.component';
+import { NotificationsMenuComponent } from './notifications-menu.component';
 import { StatusPillComponent, StatusPillTone } from '../ui/status-pill.component';
 
 interface NavItem {
@@ -32,7 +33,7 @@ const BYTES_PER_GIB = 1024 ** 3;
 @Component({
   selector: 'app-top-nav-bar',
   standalone: true,
-  imports: [IconComponent, StatusPillComponent],
+  imports: [IconComponent, StatusPillComponent, NotificationsMenuComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: {
     class: 'block w-full shrink-0 relative z-30',
@@ -120,6 +121,8 @@ const BYTES_PER_GIB = 1024 ** 3;
 
       <!-- Status e telemetria rápida -->
       <div class="flex items-center gap-2 pr-2 shrink-0">
+        <app-notifications-menu />
+
         <lsm-status-pill data-testid="daemon-badge" [label]="daemonLabel()" [tone]="daemonTone()" />
 
         <span
